@@ -30,6 +30,9 @@ import {
 } from '@/components/admin/ParsedExamPreview';
 import { PaperCode, PAPER_META } from '@/types/exam';
 import Header from '@/components/common/Header';
+import AdBanner468x60 from '@/components/ads/AdBanner468x60';
+import SmartlinkUploadGate from '@/components/ads/SmartlinkUploadGate';
+import { REQUIRED_UPLOAD_AD_CLICKS } from '@/lib/ads';
 
 interface CandidateInfo {
   uid?: string;
@@ -77,6 +80,32 @@ function UploadContent() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [candidate, setCandidate] = useState<CandidateInfo | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [adClickCount, setAdClickCount] = useState(0);
+  const [showGateWarning, setShowGateWarning] = useState(false);
+
+  const isUploadUnlocked = adClickCount >= REQUIRED_UPLOAD_AD_CLICKS;
+
+  const handleRegisterSmartlinkClick = () => {
+    setAdClickCount((prev) => {
+      const next = Math.min(prev + 1, REQUIRED_UPLOAD_AD_CLICKS);
+      if (next >= REQUIRED_UPLOAD_AD_CLICKS) {
+        setShowGateWarning(false);
+        setErrorMessage(null);
+      }
+      return next;
+    });
+  };
+
+  const requireSmartlinkUnlock = () => {
+    if (isUploadUnlocked) return true;
+    setShowGateWarning(true);
+    setErrorMessage(
+      `Bạn cần bấm vào liên kết tài trợ đủ ${REQUIRED_UPLOAD_AD_CLICKS} lần (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS}) để mở khóa tính năng Upload đề thi.`
+    );
+    const gateEl = document.getElementById('smartlink-upload-gate');
+    if (gateEl) gateEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return false;
+  };
 
   // Load candidate info from localStorage - Yêu cầu đăng nhập mới được upload
   useEffect(() => {
@@ -125,6 +154,7 @@ function UploadContent() {
   // Drag & drop handlers for Exam PDF
   const handleExamDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    if (!requireSmartlinkUnlock()) return;
     if (!selectedCa) {
       alert('Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi tải file!');
       return;
@@ -144,6 +174,7 @@ function UploadContent() {
   // Drag & drop handlers for Answer PDF
   const handleAnswerDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    if (!requireSmartlinkUnlock()) return;
     if (!selectedCa) {
       alert('Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi tải file đáp án!');
       return;
@@ -160,6 +191,7 @@ function UploadContent() {
 
   // Submit and call Gemini extraction API
   const handleSubmit = async () => {
+    if (!requireSmartlinkUnlock()) return;
     if (!selectedCa) {
       alert('Vui lòng chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi bóc tách đề!');
       return;
@@ -226,6 +258,10 @@ function UploadContent() {
 
       setParsedData(examPayload);
       setSavedExamId(null); // Chưa lưu vào Firebase ngay, chờ người dùng duyệt và điền đáp án
+      // Reset lượt bấm quảng cáo về 0 sau mỗi lần bóc tách PDF thành công:
+      // Muốn upload file PDF tiếp theo phải bấm xem quảng cáo 2 lần nữa
+      setAdClickCount(0);
+      setShowGateWarning(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error('Lỗi gọi API AI:', msg);
@@ -705,11 +741,25 @@ function UploadContent() {
           </div>
         </div>
 
+        {/* CỔNG MỞ KHÓA UPLOAD BẮT BUỘC (2 LẦN BẤM SMARTLINK) */}
+        <SmartlinkUploadGate
+          clickCount={adClickCount}
+          onRegisterClick={handleRegisterSmartlinkClick}
+          highlightWarning={showGateWarning}
+        />
+
         {/* KHỐI 2: FORM TẢI PDF & CẤU HÌNH */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Cột trái: Vùng Upload 2 file (Đề thi + Đáp án) & Form cấu hình */}
           <div className="lg:col-span-8 bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm space-y-6">
-            {!selectedCa && (
+            {!isUploadUnlocked ? (
+              <div className="p-4 bg-red-50 border-2 border-dashed border-red-300 rounded-2xl text-red-900 flex items-center gap-3">
+                <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                <span className="text-xs sm:text-sm font-bold">
+                  Khu vực tải file đang tạm khóa ({adClickCount}/{REQUIRED_UPLOAD_AD_CLICKS}). Vui lòng bấm vào liên kết tài trợ phía trên đủ {REQUIRED_UPLOAD_AD_CLICKS} lần để mở khóa tải file PDF!
+                </span>
+              </div>
+            ) : !selectedCa && (
               <div className="p-4 bg-amber-50 border-2 border-dashed border-amber-300 rounded-2xl text-amber-900 flex items-center gap-3">
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
                 <span className="text-xs sm:text-sm font-bold">
@@ -739,6 +789,7 @@ function UploadContent() {
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={handleExamDrop}
                   onClick={() => {
+                    if (!requireSmartlinkUnlock()) return;
                     if (!selectedCa) {
                       alert('Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 ở trên trước khi chọn file tải lên!');
                       return;
@@ -746,7 +797,7 @@ function UploadContent() {
                     fileInputRef.current?.click();
                   }}
                   className={`border-2 border-dashed rounded-2xl p-6 text-center transition min-h-[170px] flex flex-col justify-center items-center ${
-                    !selectedCa
+                    !isUploadUnlocked || !selectedCa
                       ? 'border-slate-200 bg-slate-100/70 cursor-not-allowed opacity-75'
                       : examFile
                       ? 'border-emerald-500 bg-emerald-50/50 cursor-pointer'
@@ -756,9 +807,10 @@ function UploadContent() {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    disabled={!selectedCa}
+                    disabled={!selectedCa || !isUploadUnlocked}
                     accept=".pdf,application/pdf"
                     onChange={(e) => {
+                      if (!requireSmartlinkUnlock()) return;
                       if (e.target.files?.[0]) {
                         const file = e.target.files[0];
                         checkMismatchedCa(file, selectedCa);
@@ -772,14 +824,18 @@ function UploadContent() {
                       <FileText className="w-5 h-5" />
                     </div>
                     <p className="text-sm font-bold text-slate-800 line-clamp-1">
-                      {!selectedCa
+                      {!isUploadUnlocked
+                        ? `Đang khóa (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS} lượt bấm)`
+                        : !selectedCa
                         ? 'Chưa chọn loại đề thi'
                         : examFile
                         ? examFile.name
                         : `Kéo thả PDF đề thi ${selectedCa}`}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      {!selectedCa
+                      {!isUploadUnlocked
+                        ? 'Bấm mở liên kết tài trợ 2 lần ở khung phía trên để mở khóa'
+                        : !selectedCa
                         ? 'Bấm chọn 1 mã đề (CA1, CA2, CA3, CA4) ở Bước 1 để mở khóa vùng upload'
                         : examFile
                         ? `${(examFile.size / 1024 / 1024).toFixed(2)} MB • Nhấp để đổi`
@@ -809,6 +865,7 @@ function UploadContent() {
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={handleAnswerDrop}
                   onClick={() => {
+                    if (!requireSmartlinkUnlock()) return;
                     if (!selectedCa) {
                       alert('Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 ở trên trước khi chọn file đáp án!');
                       return;
@@ -816,7 +873,7 @@ function UploadContent() {
                     answerFileInputRef.current?.click();
                   }}
                   className={`border-2 border-dashed rounded-2xl p-6 text-center transition min-h-[170px] flex flex-col justify-center items-center ${
-                    !selectedCa
+                    !isUploadUnlocked || !selectedCa
                       ? 'border-slate-200 bg-slate-100/70 cursor-not-allowed opacity-75'
                       : answerFile
                       ? 'border-blue-500 bg-blue-50/50 cursor-pointer'
@@ -826,9 +883,10 @@ function UploadContent() {
                   <input
                     ref={answerFileInputRef}
                     type="file"
-                    disabled={!selectedCa}
+                    disabled={!selectedCa || !isUploadUnlocked}
                     accept=".pdf,application/pdf"
                     onChange={(e) => {
+                      if (!requireSmartlinkUnlock()) return;
                       if (e.target.files?.[0]) {
                         const file = e.target.files[0];
                         setAnswerFile(file);
@@ -841,14 +899,18 @@ function UploadContent() {
                       <FileCheck className="w-5 h-5" />
                     </div>
                     <p className="text-sm font-bold text-slate-800 line-clamp-1">
-                      {!selectedCa
+                      {!isUploadUnlocked
+                        ? `Đang khóa (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS} lượt bấm)`
+                        : !selectedCa
                         ? 'Chưa chọn loại đề thi'
                         : answerFile
                         ? answerFile.name
                         : 'Đính kèm PDF đáp án (nếu có)'}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      {!selectedCa
+                      {!isUploadUnlocked
+                        ? 'Bấm mở liên kết tài trợ 2 lần ở khung phía trên để mở khóa'
+                        : !selectedCa
                         ? 'Bấm chọn mã đề ở Bước 1 để mở khóa'
                         : answerFile
                         ? `${(answerFile.size / 1024 / 1024).toFixed(2)} MB • Nhấp để đổi`
@@ -989,7 +1051,7 @@ function UploadContent() {
               <button
                 type="button"
                 onClick={handleSubmit}
-                disabled={!selectedCa || isParsing || (!examFile && !parsedData)}
+                disabled={isUploadUnlocked && (!selectedCa || isParsing || (!examFile && !parsedData))}
                 className="w-full py-3.5 px-4 bg-[#c1121f] hover:bg-[#a50f1a] font-bold rounded-xl text-sm sm:text-base text-white shadow-md shadow-red-950/20 transition active:scale-[0.98] cursor-pointer disabled:opacity-50"
               >
                 {isParsing ? (
@@ -997,6 +1059,8 @@ function UploadContent() {
                     <Loader2 className="w-5 h-5 animate-spin" />
                     <span>Đang bóc tách đề...</span>
                   </span>
+                ) : !isUploadUnlocked ? (
+                  `Bấm liên kết 2 lần để mở khóa (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS})`
                 ) : !selectedCa ? (
                   'Vui lòng chọn loại đề thi ở Bước 1'
                 ) : (
@@ -1234,6 +1298,8 @@ function UploadContent() {
             />
           </div>
         )}
+
+        <AdBanner468x60 />
       </main>
 
       {/* 3. FOOTER */}

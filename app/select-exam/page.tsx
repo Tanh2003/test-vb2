@@ -18,6 +18,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { PAPER_META, PaperCode } from '@/types/exam';
+import AdBanner468x60 from '@/components/ads/AdBanner468x60';
+import AdNativeBanner from '@/components/ads/AdNativeBanner';
 
 interface ExamItem {
   id: string;
@@ -304,6 +306,9 @@ export default function SelectExamPage() {
           </div>
         </div>
 
+        {/* Banner Quảng cáo 468x60 */}
+        <AdBanner468x60 />
+
         {/* Loading Skeletons */}
         {isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -437,6 +442,9 @@ export default function SelectExamPage() {
             })}
           </div>
         )}
+
+        {/* Native Banner cuối danh sách đề */}
+        <AdNativeBanner />
       </main>
 
       {/* 3. FOOTER */}

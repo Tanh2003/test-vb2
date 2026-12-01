@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { PAPER_META, PaperCode } from '@/types/exam';
 import Header from '@/components/common/Header';
+import AdBanner468x60 from '@/components/ads/AdBanner468x60';
 
 interface CandidateInfo {
   uid?: string;
@@ -689,6 +690,8 @@ function UploadHistoryContent() {
             })}
           </div>
         )}
+
+        <AdBanner468x60 />
       </main>
 
       {/* 3. FOOTER */}

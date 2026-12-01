@@ -31,9 +31,10 @@ export const maxDuration = 300; // 120s timeout for multi-page PDF processing
 
 // Danh sách model ưu tiên cao nhất: Khả dụng thực tế, tốc độ phản hồi nhanh, không lỗi 404
 const candidateModels = [
-  'gemini-3.5-flash-lite', // Ưu tiên 1: Tốc độ siêu tốc (~4-8s), nhẹ tải, ít nghẽn
-  'gemini-3.5-flash',      // Ưu tiên 2: Cân bằng, tính ổn định cao (~15-30s)
-  'gemini-3.6-flash',      // Ưu tiên 3: Phiên bản mở rộng độ chính xác cao
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+    'gemini-3.6-flash',
+    'gemini-3.7-flash', // Ưu tiên 1: Tốc độ siêu tốc (~4-8s), nhẹ tải, ít nghẽn
   'gemini-3.8-flash',      // Ưu tiên 4: Dự phòng khi các model trên quá tải
 ];
 
