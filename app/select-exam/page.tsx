@@ -18,7 +18,6 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { PAPER_META, PaperCode } from '@/types/exam';
-import AdBanner468x60 from '@/components/ads/AdBanner468x60';
 import AdNativeBanner from '@/components/ads/AdNativeBanner';
 
 interface ExamItem {
@@ -305,9 +304,6 @@ export default function SelectExamPage() {
             ))}
           </div>
         </div>
-
-        {/* Banner Quảng cáo 468x60 */}
-        <AdBanner468x60 />
 
         {/* Loading Skeletons */}
         {isLoading ? (

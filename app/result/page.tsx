@@ -30,7 +30,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import MathText from '@/components/common/MathText';
-import AdBanner468x60 from '@/components/ads/AdBanner468x60';
 import { SubmissionResult, SubmissionDetail, PaperCode, PAPER_META } from '@/types/exam';
 
 function formatSeconds(sec: number) {
@@ -1090,8 +1089,6 @@ function ResultContent() {
             </div>
           )
         )}
-
-        <AdBanner468x60 />
       </main>
 
       {/* ===== 3. FOOTER ===== */}

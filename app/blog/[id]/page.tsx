@@ -17,7 +17,6 @@ import {
   Tag,
 } from 'lucide-react';
 import Header from '@/components/common/Header';
-import AdBanner468x60 from '@/components/ads/AdBanner468x60';
 import AdNativeBanner from '@/components/ads/AdNativeBanner';
 import { BlogPost } from '@/app/api/blogs/route';
 
@@ -231,8 +230,6 @@ function BlogDetailInner({ id: postId }: { id: string }) {
             className="w-full h-full object-cover"
           />
         </div>
-
-        <AdBanner468x60 />
 
         {/* Nội dung chi tiết bài viết */}
         <article className="bg-white rounded-3xl p-6 sm:p-10 border border-slate-200 shadow-sm text-slate-800 leading-relaxed space-y-4">

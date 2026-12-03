@@ -16,7 +16,6 @@ import {
   Award,
 } from 'lucide-react';
 import Header from '@/components/common/Header';
-import AdBanner468x60 from '@/components/ads/AdBanner468x60';
 import AdNativeBanner from '@/components/ads/AdNativeBanner';
 import { BlogPost } from '@/app/api/blogs/route';
 
@@ -227,9 +226,7 @@ export default function BlogListingPage() {
 
             {/* DANH SÁCH BÀI VIẾT THƯỜNG (GRID 3 CỘT) */}
             {regularPosts.length > 0 && (
-              <div className="space-y-8">
-                <AdBanner468x60 />
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {regularPosts.map((post) => (
                   <div
                     key={post.id}
@@ -282,7 +279,6 @@ export default function BlogListingPage() {
                     </div>
                   </div>
                 ))}
-                </div>
               </div>
             )}
           </div>

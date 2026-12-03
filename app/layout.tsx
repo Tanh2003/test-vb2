@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import GlobalAds from '@/components/ads/GlobalAds';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://onthivb2.io.vn';
 
@@ -80,7 +79,6 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col bg-[#f7f8f7] text-slate-800 font-sans antialiased">
         {children}
-        <GlobalAds />
       </body>
     </html>
   );

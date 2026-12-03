@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { PaperCode, PAPER_META } from '@/types/exam';
 import Header from '@/components/common/Header';
-import AdBanner468x60 from '@/components/ads/AdBanner468x60';
 import AdNativeBanner from '@/components/ads/AdNativeBanner';
 import { BlogPost } from '@/app/api/blogs/route';
 
@@ -516,9 +515,6 @@ export default function HomePage() {
             </div>
           </div>
         )}
-
-        {/* Banner Quảng cáo 468x60 */}
-        <AdBanner468x60 />
 
         {/* SECTION 1: BỘ ĐỀ MIỄN PHÍ (Chỉ hiển thị đề công khai do Admin đăng lên Firebase) */}
         {(sourceFilter === 'ALL' || sourceFilter === 'FREE') && (

@@ -21,7 +21,6 @@ import {
   Lock,
 } from 'lucide-react';
 import Header from '@/components/common/Header';
-import AdNativeBanner from '@/components/ads/AdNativeBanner';
 import { PAPER_META } from '@/types/exam';
 
 export default function AboutPage() {
@@ -355,8 +354,6 @@ export default function AboutPage() {
             ))}
           </div>
         </section>
-
-        <AdNativeBanner />
 
         {/* KHỐI 5: CALL TO ACTION (CTA) */}
         <section className="bg-gradient-to-r from-[#0f2d22] to-[#174836] text-white rounded-3xl p-8 sm:p-12 shadow-lg text-center space-y-6">

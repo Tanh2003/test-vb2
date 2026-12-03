@@ -30,7 +30,6 @@ import {
 } from '@/components/admin/ParsedExamPreview';
 import { PaperCode, PAPER_META } from '@/types/exam';
 import Header from '@/components/common/Header';
-import AdBanner468x60 from '@/components/ads/AdBanner468x60';
 import SmartlinkUploadGate from '@/components/ads/SmartlinkUploadGate';
 import { REQUIRED_UPLOAD_AD_CLICKS } from '@/lib/ads';
 
@@ -1298,8 +1297,6 @@ function UploadContent() {
             />
           </div>
         )}
-
-        <AdBanner468x60 />
       </main>
 
       {/* 3. FOOTER */}
