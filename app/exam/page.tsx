@@ -23,6 +23,7 @@ import {
   Bookmark,
 } from 'lucide-react';
 import MathText from '@/components/common/MathText';
+import SmartlinkExamGate from '@/components/ads/SmartlinkExamGate';
 import {
   PaperCode,
   PAPER_META,
@@ -152,6 +153,8 @@ function ExamContent() {
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingExam, setIsLoadingExam] = useState(true);
+  const [isExamStarted, setIsExamStarted] = useState(false);
+  const [examAdUnlocked, setExamAdUnlocked] = useState(false);
 
   // Trạng thái modal nộp bài, bảng câu hỏi mobile & đang nộp bài
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -163,6 +166,7 @@ function ExamContent() {
   const initialDurationRef = useRef(9000);
   const deadlineRef = useRef<number>(0);
   const activeDraftKeyRef = useRef<string>('');
+  const unlockSessionKeyRef = useRef<string>('');
 
   const initExam = useCallback(
     (
@@ -200,6 +204,8 @@ function ExamContent() {
 
       const draftKey = `exam_draft_${examId || code}_${resolvedUserId || 'guest'}`;
       activeDraftKeyRef.current = draftKey;
+      const unlockKey = `exam_unlocked_${examId || code}`;
+      unlockSessionKeyRef.current = unlockKey;
 
       // Reset triệt để trạng thái nộp bài
       hasSubmittedRef.current = false;
@@ -215,6 +221,7 @@ function ExamContent() {
         try {
           localStorage.removeItem(draftKey);
           localStorage.removeItem(`exam_draft_${examId || code}_guest`);
+          sessionStorage.removeItem(unlockKey);
         } catch {}
       } else {
         try {
@@ -237,6 +244,8 @@ function ExamContent() {
               deadlineRef.current = draft.deadlineAt;
               setTimeLeft(Math.max(1, Math.ceil((draft.deadlineAt - Date.now()) / 1000)));
               setRestoredDraftBanner(true);
+              setExamAdUnlocked(true);
+              setIsExamStarted(true);
               restored = true;
             } else {
               localStorage.removeItem(draftKey);
@@ -252,8 +261,33 @@ function ExamContent() {
         setFlaggedQuestions({});
         setActiveTab('essay');
         setRestoredDraftBanner(false);
-        deadlineRef.current = Date.now() + totalSec * 1000;
-        setTimeLeft(totalSec);
+
+        // Nếu vừa mở khóa ở phiên này rồi lỡ F5 thì giữ phiên làm bài đang chạy
+        let restoredSession = false;
+        if (!attemptParam) {
+          try {
+            const rawSession = sessionStorage.getItem(unlockKey);
+            if (rawSession) {
+              const sess = JSON.parse(rawSession);
+              if (sess?.unlocked && typeof sess.deadlineAt === 'number' && sess.deadlineAt > Date.now() + 5000) {
+                deadlineRef.current = sess.deadlineAt;
+                setTimeLeft(Math.max(1, Math.ceil((sess.deadlineAt - Date.now()) / 1000)));
+                setExamAdUnlocked(true);
+                setIsExamStarted(true);
+                restoredSession = true;
+              } else {
+                sessionStorage.removeItem(unlockKey);
+              }
+            }
+          } catch {}
+        }
+
+        if (!restoredSession) {
+          deadlineRef.current = 0;
+          setTimeLeft(totalSec);
+          setExamAdUnlocked(false);
+          setIsExamStarted(false);
+        }
       }
 
       setIsLoadingExam(false);
@@ -534,12 +568,15 @@ function ExamContent() {
       savedToFirebase: true,
     } as any;
 
-    // Xoá bản nháp sau khi đã chốt nộp bài
+    // Xoá bản nháp & khoá phiên mở đề sau khi đã chốt nộp bài
     try {
       if (activeDraftKeyRef.current) {
         localStorage.removeItem(activeDraftKeyRef.current);
       }
       localStorage.removeItem(`exam_draft_${examId || paperCode}_guest`);
+      if (unlockSessionKeyRef.current) {
+        sessionStorage.removeItem(unlockSessionKeyRef.current);
+      }
     } catch {}
 
     // 1. Lưu an toàn vào trình duyệt (localStorage)
@@ -608,7 +645,7 @@ function ExamContent() {
 
   // Tự động lưu nháp bài thi vào trình duyệt theo thời gian thực
   useEffect(() => {
-    if (isLoadingExam || isSubmitting || hasSubmittedRef.current || questions.length === 0) return;
+    if (isLoadingExam || isSubmitting || !isExamStarted || hasSubmittedRef.current || questions.length === 0) return;
     const key = activeDraftKeyRef.current;
     if (!key) return;
     const hasProgress =
@@ -632,11 +669,11 @@ function ExamContent() {
         })
       );
     } catch {}
-  }, [essayText, mcAnswers, shortAnswers, flaggedQuestions, activeTab, isLoadingExam, isSubmitting, questions.length]);
+  }, [essayText, mcAnswers, shortAnswers, flaggedQuestions, activeTab, isLoadingExam, isSubmitting, isExamStarted, questions.length]);
 
-  // 4. Bộ đếm ngược theo đồng hồ thực tế (không trôi giờ khi chuyển tab / tắt màn hình)
+  // 4. Bộ đếm ngược theo đồng hồ thực tế (chỉ chạy sau khi bấm Bắt đầu làm bài)
   useEffect(() => {
-    if (isLoadingExam || isSubmitting) return;
+    if (isLoadingExam || isSubmitting || !isExamStarted) return;
     const syncClock = () => {
       if (!deadlineRef.current) return;
       const remaining = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
@@ -654,13 +691,13 @@ function ExamContent() {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [isLoadingExam, isSubmitting]);
+  }, [isLoadingExam, isSubmitting, isExamStarted]);
 
   useEffect(() => {
-    if (timeLeft === 0 && !hasSubmittedRef.current && !isLoadingExam && questions.length > 0) {
+    if (timeLeft === 0 && isExamStarted && !hasSubmittedRef.current && !isLoadingExam && questions.length > 0) {
       executeSubmit();
     }
-  }, [timeLeft, isLoadingExam, questions.length, executeSubmit]);
+  }, [timeLeft, isExamStarted, isLoadingExam, questions.length, executeSubmit]);
 
   const wordCount = essayText.trim() ? essayText.trim().split(/\s+/).filter(Boolean).length : 0;
 
@@ -680,7 +717,7 @@ function ExamContent() {
 
   // Cảnh báo nếu người dùng vô tình đóng tab khi đang làm dở bài
   useEffect(() => {
-    if (isLoadingExam || isSubmitting || hasSubmittedRef.current) return;
+    if (isLoadingExam || isSubmitting || !isExamStarted || hasSubmittedRef.current) return;
     if (answeredCount === 0 && wordCount === 0) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -688,7 +725,23 @@ function ExamContent() {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isLoadingExam, isSubmitting, answeredCount, wordCount]);
+  }, [isLoadingExam, isSubmitting, isExamStarted, answeredCount, wordCount]);
+
+  const handleStartExamAfterUnlock = () => {
+    const totalSec = initialDurationRef.current;
+    const newDeadline = Date.now() + totalSec * 1000;
+    deadlineRef.current = newDeadline;
+    setTimeLeft(totalSec);
+    setIsExamStarted(true);
+    try {
+      if (unlockSessionKeyRef.current) {
+        sessionStorage.setItem(
+          unlockSessionKeyRef.current,
+          JSON.stringify({ unlocked: true, deadlineAt: newDeadline })
+        );
+      }
+    } catch {}
+  };
 
   const toggleFlagQuestion = (num: number) => {
     const key = String(num);
@@ -711,8 +764,17 @@ function ExamContent() {
     setActiveTab('essay');
     setActiveQuestion(null);
     setRestoredDraftBanner(false);
-    deadlineRef.current = Date.now() + initialDurationRef.current * 1000;
+    const newDeadline = Date.now() + initialDurationRef.current * 1000;
+    deadlineRef.current = newDeadline;
     setTimeLeft(initialDurationRef.current);
+    try {
+      if (unlockSessionKeyRef.current) {
+        sessionStorage.setItem(
+          unlockSessionKeyRef.current,
+          JSON.stringify({ unlocked: true, deadlineAt: newDeadline })
+        );
+      }
+    } catch {}
   };
 
   const scrollToQuestion = (num: number) => {
@@ -770,6 +832,60 @@ function ExamContent() {
       <div className="min-h-screen bg-[#f7f8f7] flex items-center justify-center p-4 text-sm font-semibold text-slate-600">
         <Clock className="w-5 h-5 animate-spin mr-2 text-emerald-700" />
         <span>Đang chuẩn bị đề thi...</span>
+      </div>
+    );
+  }
+
+  if (!isExamStarted) {
+    return (
+      <div className="min-h-screen bg-[#f7f8f7] text-slate-800 font-sans flex flex-col justify-between">
+        <header className="sticky top-0 z-40 bg-[#0f2d22] text-white shadow-md border-b border-emerald-900/60">
+          <div className="max-w-[1440px] mx-auto flex items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3 gap-2 sm:gap-4">
+            <div className="flex items-center gap-2 sm:gap-4 text-xs sm:text-sm min-w-0 flex-1">
+              <Link
+                href="/select-exam"
+                className="p-1.5 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-200 transition cursor-pointer shrink-0"
+                title="Về danh sách đề"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </Link>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-medium text-emerald-100 hidden md:inline shrink-0">
+                  SBD: <strong className="text-amber-400 font-mono text-sm">{sbd}</strong>
+                </span>
+                <span className="text-emerald-700 hidden md:inline shrink-0">|</span>
+                <span className="font-medium text-emerald-100 truncate">
+                  Mã đề: <strong className="text-amber-400 font-extrabold">{paperCode}</strong> &bull;{' '}
+                  {meta.subject}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 font-mono text-xs sm:text-sm font-bold px-3 py-1.5 rounded-xl border bg-emerald-950/80 text-emerald-200 border-emerald-700/60 shrink-0">
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-amber-400" />
+              <span>{durationMinutes} phút</span>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 py-8 sm:py-12">
+          <SmartlinkExamGate
+            paperCode={paperCode}
+            examTitle={examTitle || `${paperCode} • ${meta.subject}`}
+            subject={meta.subject}
+            durationMinutes={durationMinutes}
+            totalQuestions={questions.length}
+            sbd={sbd}
+            candidateName={candidateName}
+            isUnlocked={examAdUnlocked}
+            onRegisterClick={() => setExamAdUnlocked(true)}
+            onStartExam={handleStartExamAfterUnlock}
+          />
+        </main>
+
+        <footer className="bg-[#0a2018] text-emerald-100/60 text-xs py-5 px-4 text-center border-t border-emerald-950">
+          Phòng Thi Trực Tuyến &bull; Tuyển Sinh Văn Bằng 2 Công An Nhân Dân 2026
+        </footer>
       </div>
     );
   }

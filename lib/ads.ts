@@ -9,3 +9,4 @@ export const AD_CONFIG = {
 } as const;
 
 export const REQUIRED_UPLOAD_AD_CLICKS = 2;
+export const REQUIRED_EXAM_AD_CLICKS = 1;
