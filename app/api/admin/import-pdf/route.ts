@@ -18,33 +18,180 @@ import {
   toDomainQuestions,
 } from '@/mock/exam';
 
-const apiKey =
-  process.env.GEMINI_API_KEY ||
+const DEFAULT_GEMINI_KEY =
   'AQ.Ab8RN6JsqD2Usk-GV4m895efhWOmTwm_10vqUHIW47qLJyE_8g';
 
-const ai = new GoogleGenAI({ apiKey });
+function getGeminiClients(): GoogleGenAI[] {
+  const rawKeys = process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || DEFAULT_GEMINI_KEY;
+  const keys = rawKeys
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
 
-const FIREBASE_DB_URL =
-  'https://exam-vb2-default-rtdb.asia-southeast1.firebasedatabase.app';
+  const uniqueKeys = Array.from(new Set(keys.length > 0 ? keys : [DEFAULT_GEMINI_KEY]));
+  return uniqueKeys.map((apiKey) => new GoogleGenAI({ apiKey }));
+}
 
-export const maxDuration = 300; // 120s timeout for multi-page PDF processing
+const geminiClients = getGeminiClients();
 
-// Danh sách model ưu tiên cao nhất: Khả dụng thực tế, tốc độ phản hồi nhanh, không lỗi 404
-const candidateModels = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.5-flash',
-    'gemini-3.6-flash',
-    'gemini-3.7-flash', // Ưu tiên 1: Tốc độ siêu tốc (~4-8s), nhẹ tải, ít nghẽn
-  'gemini-3.8-flash',      // Ưu tiên 4: Dự phòng khi các model trên quá tải
+export const maxDuration = 300; // 120s+ timeout for multi-page PDF processing
+
+const REQUEST_DEADLINE_MS = 110_000;
+
+type ThinkingLevelOpt = 'MINIMAL' | 'LOW';
+
+interface ModelSpec {
+  model: string;
+  thinkingLevel: ThinkingLevelOpt;
+  timeoutMs: number;
+}
+
+// Danh sách model ưu tiên đã kiểm chứng thực tế trên API key (tránh 400 / 404 / treo vô hạn)
+const CANDIDATE_MODELS: ModelSpec[] = [
+  { model: 'gemini-3.5-flash-lite', thinkingLevel: 'MINIMAL', timeoutMs: 32_000 },
+  { model: 'gemini-3.6-flash',      thinkingLevel: 'MINIMAL', timeoutMs: 35_000 },
+  { model: 'gemini-3.5-flash',      thinkingLevel: 'MINIMAL', timeoutMs: 35_000 },
+  { model: 'gemini-3.1-flash-lite', thinkingLevel: 'LOW',     timeoutMs: 32_000 },
+  { model: 'gemini-4-hydrogen',     thinkingLevel: 'LOW',     timeoutMs: 38_000 },
+  { model: 'gemini-3.7-flash',      thinkingLevel: 'LOW',     timeoutMs: 30_000 },
+  { model: 'gemini-3.8-flash',      thinkingLevel: 'LOW',     timeoutMs: 28_000 },
 ];
 
-// Hàm gọi Gemini an toàn với cơ chế nạp inlineData siêu tốc (<15MB) hoặc Gemini File API (>15MB)
+const WAVE2_MODEL_NAMES = new Set([
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-4-hydrogen',
+]);
+
+type GeminiFailureReason = 'OK' | 'OVERLOADED' | 'QUOTA' | 'TIMEOUT' | 'INVALID_PDF' | 'UNKNOWN';
+
+interface GeminiCallResult<T> {
+  data: T | null;
+  reason: GeminiFailureReason;
+}
+
+function parseJsonSafe<T>(rawText: string): T | null {
+  const cleaned = rawText
+    .replace(/^\s*```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim();
+
+  if (!cleaned) return null;
+  const parsed = JSON.parse(cleaned);
+  if (!parsed || (typeof parsed === 'object' && Object.keys(parsed).length === 0)) {
+    return null;
+  }
+  return parsed as T;
+}
+
+function classifyError(msg: string): {
+  reason: GeminiFailureReason;
+  isThinkingError: boolean;
+  isTransient: boolean;
+} {
+  const lower = msg.toLowerCase();
+  const isThinkingError =
+    lower.includes('thinking level') ||
+    lower.includes('thinkingconfig') ||
+    (lower.includes('400') && lower.includes('invalid_argument'));
+
+  if (lower.includes('abort') || lower.includes('timeout')) {
+    return { reason: 'TIMEOUT', isThinkingError: false, isTransient: true };
+  }
+  if (
+    lower.includes('429') ||
+    lower.includes('quota') ||
+    lower.includes('resource has been exhausted') ||
+    lower.includes('rate limit')
+  ) {
+    return { reason: 'QUOTA', isThinkingError: false, isTransient: true };
+  }
+  if (
+    lower.includes('503') ||
+    lower.includes('502') ||
+    lower.includes('504') ||
+    lower.includes('unavailable') ||
+    lower.includes('overloaded') ||
+    lower.includes('high demand') ||
+    lower.includes('deadline expired')
+  ) {
+    return { reason: 'OVERLOADED', isThinkingError: false, isTransient: true };
+  }
+  if (
+    lower.includes('unable to process input image') ||
+    lower.includes('document has no pages') ||
+    lower.includes('password') ||
+    lower.includes('corrupt') ||
+    lower.includes('invalid pdf')
+  ) {
+    return { reason: 'INVALID_PDF', isThinkingError: false, isTransient: false };
+  }
+  return { reason: 'UNKNOWN', isThinkingError, isTransient: !isThinkingError };
+}
+
+async function invokeModelOnce<T>(
+  client: GoogleGenAI,
+  spec: ModelSpec,
+  contents: any[],
+  schema: object,
+  useThinking: boolean,
+  timeoutMs: number
+): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`Timeout quá ${Math.round(timeoutMs / 1000)}s khi gọi model ${spec.model}`));
+  }, timeoutMs);
+
+  const config: any = {
+    responseMimeType: 'application/json',
+    responseSchema: schema,
+    temperature: 0,
+    abortSignal: controller.signal,
+  };
+
+  if (useThinking) {
+    config.thinkingConfig = {
+      thinkingLevel: spec.thinkingLevel,
+    };
+  }
+
+  try {
+    const timeoutRace = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener(
+        'abort',
+        () => reject(new Error(`Timeout quá ${Math.round(timeoutMs / 1000)}s khi gọi model ${spec.model}`)),
+        { once: true }
+      );
+    });
+
+    const generatePromise = client.models.generateContent({
+      model: spec.model,
+      contents,
+      config,
+    });
+
+    const response = await Promise.race([generatePromise, timeoutRace]);
+    if (response?.text) {
+      return parseJsonSafe<T>(response.text);
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Hàm gọi Gemini an toàn với cơ chế nạp inlineData siêu tốc (<15MB) hoặc Gemini File API (>15MB),
+// cấu hình thinkingLevel chuẩn xác theo từng model và 2 đợt dự phòng chống quá tải.
 async function callGeminiPdf<T>(
   fileInput: Blob | File | Buffer,
   prompt: string,
   schema: object,
   displayName = 'exam_document.pdf'
-): Promise<T | null> {
+): Promise<GeminiCallResult<T>> {
+  const pipelineStart = Date.now();
+  const primaryClient = geminiClients[0];
+
   // 1. Chuẩn hóa fileInput thành Buffer
   let buffer: Buffer;
   if (Buffer.isBuffer(fileInput)) {
@@ -56,6 +203,10 @@ async function callGeminiPdf<T>(
     buffer = Buffer.from(fileInput as any);
   }
 
+  if (buffer.length === 0) {
+    return { data: null, reason: 'INVALID_PDF' };
+  }
+
   // Tệp PDF <= 15MB sẽ dùng inlineData (base64) trực tiếp để tránh độ trễ upload & polling
   const isSmallFile = buffer.length <= 15 * 1024 * 1024;
   let fileDataPart: any = null;
@@ -64,7 +215,7 @@ async function callGeminiPdf<T>(
   try {
     if (isSmallFile) {
       console.log(
-        `[Gemini API] Tệp PDF ${(buffer.length / 1024).toFixed(1)}KB: Nạp inlineData trực tiếp (siêu tốc, bỏ qua độ trễ File API).`
+        `[Gemini API] Tệp PDF ${(buffer.length / 1024).toFixed(1)}KB: Nạp inlineData trực tiếp (bỏ qua File API).`
       );
       fileDataPart = {
         inlineData: {
@@ -77,7 +228,7 @@ async function callGeminiPdf<T>(
         `[Gemini File API] Tệp PDF lớn (${(buffer.length / 1024 / 1024).toFixed(1)}MB): Tải lên Gemini File API: ${displayName}...`
       );
       const blob = new Blob([new Uint8Array(buffer)], { type: 'application/pdf' });
-      const uploadedFile = await ai.files.upload({
+      const uploadedFile = await primaryClient.files.upload({
         file: blob,
         config: {
           mimeType: 'application/pdf',
@@ -93,17 +244,17 @@ async function callGeminiPdf<T>(
       console.log(`[Gemini File API] Tải tệp thành công: ${uploadedFileName}`);
 
       // Đợi tệp chuyển sang trạng thái ACTIVE nếu đang PROCESSING
-      let fileInfo = await ai.files.get({ name: uploadedFileName });
+      let fileInfo = await primaryClient.files.get({ name: uploadedFileName });
       let waitAttempts = 0;
       while (fileInfo.state === 'PROCESSING' && waitAttempts < 10) {
         waitAttempts++;
         console.log(`[Gemini File API] File đang được xử lý, đợi 1s...`);
         await new Promise((r) => setTimeout(r, 1000));
-        fileInfo = await ai.files.get({ name: uploadedFileName });
+        fileInfo = await primaryClient.files.get({ name: uploadedFileName });
       }
 
       if (fileInfo.state === 'FAILED') {
-        throw new Error('Google Gemini File API báo lỗi xử lý tệp PDF.');
+        return { data: null, reason: 'INVALID_PDF' };
       }
 
       const fileUri = fileInfo.uri || uploadedFile.uri;
@@ -119,68 +270,191 @@ async function callGeminiPdf<T>(
       };
     }
 
-    const contents = [
-      fileDataPart,
-      { text: prompt },
-    ];
+    const contents = [fileDataPart, { text: prompt }];
 
-    const modelConfig: any = {
-      responseMimeType: 'application/json',
-      responseSchema: schema,
-      temperature: 0,
-      // thinkingConfig: {
-      //   thinkingLevel: 'LOW', // TỐI ƯU CỰC QUAN TRỌNG: Tắt suy nghĩ kéo dài, xuất thẳng JSON trong vài giây
-      // },
+    let clientIdx = 0;
+
+    const tryWave = async (
+      specs: ModelSpec[],
+      waveName: string
+    ): Promise<{ data: T | null; reason: GeminiFailureReason; hadTransientFailure: boolean }> => {
+      let waveReason: GeminiFailureReason = 'UNKNOWN';
+      let waveTransient = false;
+
+      for (const spec of specs) {
+        const elapsed = Date.now() - pipelineStart;
+        const remaining = REQUEST_DEADLINE_MS - elapsed;
+        if (remaining < 8_000) {
+          console.warn(`[Gemini API] Sắp chạm ngưỡng 110s (${elapsed}ms), dừng thử thêm model.`);
+          if (waveReason === 'UNKNOWN') waveReason = 'TIMEOUT';
+          break;
+        }
+
+        const effectiveTimeout = Math.min(spec.timeoutMs, remaining - 2_000);
+        const client = geminiClients[clientIdx % geminiClients.length];
+        clientIdx++;
+
+        try {
+          console.log(
+            `[Gemini API] [${waveName}] Đang gọi ${spec.model} (thinkingLevel: ${spec.thinkingLevel}, timeout: ${Math.round(effectiveTimeout / 1000)}s)...`
+          );
+          const t0 = Date.now();
+          const parsed = await invokeModelOnce<T>(client, spec, contents, schema, true, effectiveTimeout);
+          if (parsed) {
+            console.log(
+              `[Gemini API] ✅ [${waveName}] Model ${spec.model} thành công trong ${Date.now() - t0}ms!`
+            );
+            return { data: parsed, reason: 'OK', hadTransientFailure: waveTransient };
+          }
+          console.warn(`[Gemini API] ⚠️ Model ${spec.model} trả về JSON rỗng.`);
+          waveReason = 'INVALID_PDF';
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const info = classifyError(msg);
+
+          // Nếu lỗi 400 do model không hỗ trợ tham số thinkingLevel, thử gọi lại ngay 1 lần không kèm thinkingConfig
+          if (info.isThinkingError) {
+            console.warn(
+              `[Gemini API] ⚠️ Model ${spec.model} không hỗ trợ thinkingLevel=${spec.thinkingLevel}, thử gọi lại ở chế độ mặc định...`
+            );
+            const remAfter = REQUEST_DEADLINE_MS - (Date.now() - pipelineStart);
+            if (remAfter >= 8_000) {
+              try {
+                const tFallback = Date.now();
+                const retryTimeout = Math.min(spec.timeoutMs, remAfter - 2_000);
+                const parsedNoThink = await invokeModelOnce<T>(
+                  client,
+                  spec,
+                  contents,
+                  schema,
+                  false,
+                  retryTimeout
+                );
+                if (parsedNoThink) {
+                  console.log(
+                    `[Gemini API] ✅ [${waveName}] Model ${spec.model} (mặc định) thành công trong ${Date.now() - tFallback}ms!`
+                  );
+                  return { data: parsedNoThink, reason: 'OK', hadTransientFailure: waveTransient };
+                }
+              } catch (retryErr: unknown) {
+                const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+                const retryInfo = classifyError(retryMsg);
+                waveReason = retryInfo.reason;
+                if (retryInfo.isTransient) waveTransient = true;
+                console.warn(
+                  `[Gemini API] ⚠️ Model ${spec.model} (mặc định) vẫn lỗi (${retryMsg.substring(0, 110)}).`
+                );
+              }
+            }
+            continue;
+          }
+
+          waveReason = info.reason;
+          if (info.isTransient) waveTransient = true;
+
+          console.warn(
+            `[Gemini API] ⚠️ Model ${spec.model} gặp lỗi (${info.reason}: ${msg.substring(0, 110)}). Chuyển model tiếp theo...`
+          );
+
+          if (info.reason === 'INVALID_PDF') {
+            return { data: null, reason: 'INVALID_PDF', hadTransientFailure: waveTransient };
+          }
+        }
+      }
+      return { data: null, reason: waveReason, hadTransientFailure: waveTransient };
     };
 
-    // 2. Vòng lặp duyệt qua candidateModels: Mỗi model tối đa 35s timeout để đảm bảo toàn bộ request dưới 120s
-    for (const model of candidateModels) {
-      try {
-        console.log(`[Gemini API] Đang gọi model ${model} (chế độ thinkingLevel: MINIMAL)...`);
-        const startTime = Date.now();
-
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`Timeout quá 350s khi gọi model ${model}`)), 300000)
-        );
-
-        const generatePromise = ai.models.generateContent({
-          model,
-          contents,
-          config: modelConfig,
-        });
-
-        const response = await Promise.race([generatePromise, timeoutPromise]);
-
-        if (response && response.text) {
-          console.log(
-            `[Gemini API] ✅ Model ${model} phân tích thành công trong ${Date.now() - startTime}ms!`
-          );
-          return JSON.parse(response.text) as T;
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.warn(
-          `[Gemini API] ⚠️ Model ${model} gặp lỗi/quá tải (${msg.substring(0, 100)}...). Lập tức chuyển sang model tiếp theo...`
-        );
-      }
+    // Đợt 1: Quét qua toàn bộ danh sách model đa cụm
+    const wave1Res = await tryWave(CANDIDATE_MODELS, 'Đợt 1');
+    if (wave1Res.data) {
+      return { data: wave1Res.data, reason: 'OK' };
     }
+
+    if (wave1Res.reason === 'INVALID_PDF') {
+      return { data: null, reason: 'INVALID_PDF' };
+    }
+
+    let finalReason: GeminiFailureReason = wave1Res.reason;
+
+    // Đợt 2: Nếu gặp quá tải tạm thời và còn quỹ thời gian >= 22s, nghỉ nhẹ 2.5–3.5s rồi thử lại nhóm model nhanh nhất
+    const elapsedAfterWave1 = Date.now() - pipelineStart;
+    if (wave1Res.hadTransientFailure && REQUEST_DEADLINE_MS - elapsedAfterWave1 >= 22_000) {
+      const backoffMs = 2500 + Math.floor(Math.random() * 1000);
+      console.log(
+        `[Gemini API] Đợt 1 quá tải tạm thời. Nghỉ ${backoffMs}ms rồi kích hoạt Đợt 2 với nhóm model ổn định nhất...`
+      );
+      await new Promise((r) => setTimeout(r, backoffMs));
+
+      const wave2Specs = CANDIDATE_MODELS.filter((s) => WAVE2_MODEL_NAMES.has(s.model));
+      const wave2Res = await tryWave(wave2Specs, 'Đợt 2');
+      if (wave2Res.data) {
+        return { data: wave2Res.data, reason: 'OK' };
+      }
+      finalReason = wave2Res.reason;
+    }
+
+    return { data: null, reason: finalReason };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error('[Gemini API] Lỗi trong quá trình xử lý file PDF:', msg);
+    console.error('[Gemini API] Lỗi ngoài luồng trong quá trình xử lý file PDF:', msg);
+    return { data: null, reason: classifyError(msg).reason };
   } finally {
-    // 3. Dọn dẹp file tạm trên server Google nếu có dùng File API
+    // Dọn dẹp file tạm trên server Google nếu có dùng File API
     if (uploadedFileName) {
       try {
         console.log(`[Gemini File API] Dọn dẹp xóa tệp tạm trên server Google: ${uploadedFileName}...`);
-        await ai.files.delete({ name: uploadedFileName });
+        await primaryClient.files.delete({ name: uploadedFileName });
         console.log(`[Gemini File API] Đã xóa tệp tạm ${uploadedFileName} thành công.`);
       } catch (delErr) {
         console.warn(`[Gemini File API] Cảnh báo dọn dẹp file tạm ${uploadedFileName}:`, delErr);
       }
     }
   }
+}
 
-  return null;
+function buildFriendlyErrorResponse(reason: GeminiFailureReason) {
+  switch (reason) {
+    case 'OVERLOADED':
+      return {
+        status: 503,
+        errorCode: 'OVERLOADED',
+        retryable: true,
+        error:
+          'Hệ thống đọc đề tự động hiện đang có nhiều người sử dụng cùng lúc nên tạm thời quá tải. Tệp PDF của bạn hoàn toàn hợp lệ — vui lòng đợi vài giây rồi bấm Thử lại nhé!',
+      };
+    case 'QUOTA':
+      return {
+        status: 429,
+        errorCode: 'QUOTA',
+        retryable: true,
+        error:
+          'Hệ thống đang xử lý tối đa công suất trong phút này. Vui lòng đợi khoảng 20–30 giây rồi bấm Thử lại.',
+      };
+    case 'TIMEOUT':
+      return {
+        status: 504,
+        errorCode: 'TIMEOUT',
+        retryable: true,
+        error:
+          'Tệp đề thi dài hoặc nhiều công thức nên thời gian đọc vượt quá giới hạn. Vui lòng bấm Thử lại để hệ thống xử lý tiếp.',
+      };
+    case 'INVALID_PDF':
+      return {
+        status: 400,
+        errorCode: 'INVALID_PDF',
+        retryable: false,
+        error:
+          'Không đọc được nội dung từ tệp PDF này. Vui lòng kiểm tra xem tệp có bị đặt mật khẩu, bị lỗi hoặc là trang trắng hay không.',
+      };
+    default:
+      return {
+        status: 502,
+        errorCode: 'UNKNOWN',
+        retryable: true,
+        error:
+          'Hệ thống đọc đề tạm thời gián đoạn kết nối. Vui lòng bấm Thử lại sau ít giây.',
+      };
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -191,6 +465,17 @@ export async function POST(req: NextRequest) {
     const chosenCode = ((formData.get('paperCode') as string)?.toUpperCase() as PaperCode) || 'CA1';
     const customTitle = (formData.get('examTitle') as string) || '';
     const durationMinutes = parseInt((formData.get('durationMinutes') as string) || '150', 10);
+
+    if (!examFile || examFile.size === 0) {
+      return NextResponse.json(
+        {
+          error: 'Tệp PDF đề thi bị rỗng hoặc chưa được tải lên. Vui lòng chọn lại tệp PDF hợp lệ.',
+          errorCode: 'INVALID_PDF',
+          retryable: false,
+        },
+        { status: 400 }
+      );
+    }
 
     // 0. Xác thực tài khoản người dùng từ Session Cookie hoặc FormData
     let sessionUid: string | null = null;
@@ -213,35 +498,49 @@ export async function POST(req: NextRequest) {
     const isPublicParam = formData.get('isPublic') === 'true';
     const finalOwnerId = sessionUid || formOwnerId || 'anonymous';
 
-    let extractedExam: ExtractedExam | null = null;
-    let extractedKey: ExtractedAnswerKey | null = null;
+    // 1. Bóc tách song song PDF Đề thi và PDF Đáp án (lệch pha 350ms để giảm tổng thời gian chờ trên Vercel)
+    const examTask = callGeminiPdf<ExtractedExam>(
+      examFile,
+      `${EXAM_PROMPT}\nLƯU Ý: Đây là đề thi tuyển sinh Văn bằng 2 CAND mã đề ${chosenCode} (${PAPER_META[chosenCode]?.subject || ''}). Hãy bóc tách chuẩn xác.`,
+      EXAM_RESPONSE_SCHEMA,
+      examFile.name || `exam_${chosenCode}.pdf`
+    );
 
-    // 1. Bóc tách PDF Đề thi qua Gemini File API
-    if (examFile) {
-      extractedExam = await callGeminiPdf<ExtractedExam>(
-        examFile,
-        `${EXAM_PROMPT}\nLƯU Ý: Đây là đề thi tuyển sinh Văn bằng 2 CAND mã đề ${chosenCode} (${PAPER_META[chosenCode]?.subject || ''}). Hãy bóc tách chuẩn xác.`,
-        EXAM_RESPONSE_SCHEMA,
-        examFile.name || `exam_${chosenCode}.pdf`
-      );
-    }
+    const answerTask: Promise<GeminiCallResult<ExtractedAnswerKey> | null> = answerFile && answerFile.size > 0
+      ? new Promise((resolve) => setTimeout(resolve, 350)).then(() =>
+          callGeminiPdf<ExtractedAnswerKey>(
+            answerFile,
+            `${ANSWER_KEY_PROMPT}\nMã đề tương ứng: ${chosenCode}.`,
+            ANSWER_KEY_RESPONSE_SCHEMA,
+            answerFile.name || `answer_${chosenCode}.pdf`
+          )
+        )
+      : Promise.resolve(null);
 
-    // 2. Bóc tách PDF Đáp án qua Gemini File API (nếu có tải lên)
-    if (answerFile) {
-      extractedKey = await callGeminiPdf<ExtractedAnswerKey>(
-        answerFile,
-        `${ANSWER_KEY_PROMPT}\nMã đề tương ứng: ${chosenCode}.`,
-        ANSWER_KEY_RESPONSE_SCHEMA,
-        answerFile.name || `answer_${chosenCode}.pdf`
-      );
-    }
+    const [examRes, answerRes] = await Promise.all([examTask, answerTask]);
 
-    // 3. Nếu AI không bóc tách được từ PDF, trả về lỗi thực tế, không tạo mẫu giả
+    const extractedExam = examRes.data;
+    const extractedKey = answerRes?.data || null;
+
+    // 2. Nếu không bóc tách được đề thi, trả về thông báo lỗi thân thiện kèm cờ retryable
     if (!extractedExam) {
+      const errPayload = buildFriendlyErrorResponse(examRes.reason);
       return NextResponse.json(
-        { error: 'Không thể phân tích đề thi từ file PDF đã tải lên. Vui lòng kiểm tra lại chất lượng file PDF hoặc API Gemini.' },
-        { status: 500 }
+        {
+          error: errPayload.error,
+          errorCode: errPayload.errorCode,
+          retryable: errPayload.retryable,
+        },
+        { status: errPayload.status }
       );
+    }
+
+    // Nếu người dùng có tải file đáp án nhưng file đáp án tạm thời quá tải, vẫn giữ nguyên đề thi đã bóc tách
+    if (answerFile && answerFile.size > 0 && !extractedKey) {
+      extractedExam.warnings = [
+        ...(extractedExam.warnings || []),
+        'Hệ thống đã đọc xong Đề thi, tuy nhiên tệp Đáp án đính kèm đang tạm thời quá tải nên chưa trích xuất được tự động. Bạn có thể tự chọn nhanh đáp án ở Bảng Đáp Án bên dưới.',
+      ];
     }
 
     // Đảm bảo paperCode chuẩn xác

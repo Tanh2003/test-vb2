@@ -77,6 +77,11 @@ function UploadContent() {
     answerPdfName?: string;
   } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMeta, setErrorMeta] = useState<{
+    title: string;
+    detail: string;
+    isRetryable: boolean;
+  } | null>(null);
   const [candidate, setCandidate] = useState<CandidateInfo | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [adClickCount, setAdClickCount] = useState(0);
@@ -90,6 +95,7 @@ function UploadContent() {
       if (next >= REQUIRED_UPLOAD_AD_CLICKS) {
         setShowGateWarning(false);
         setErrorMessage(null);
+        setErrorMeta(null);
       }
       return next;
     });
@@ -98,6 +104,7 @@ function UploadContent() {
   const requireSmartlinkUnlock = () => {
     if (isUploadUnlocked) return true;
     setShowGateWarning(true);
+    setErrorMeta(null);
     setErrorMessage(
       `Bạn cần bấm vào liên kết tài trợ đủ ${REQUIRED_UPLOAD_AD_CLICKS} lần (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS}) để mở khóa tính năng Upload đề thi.`
     );
@@ -188,7 +195,7 @@ function UploadContent() {
     }
   };
 
-  // Submit and call Gemini extraction API
+  // Submit and call PDF extraction API (có tự động thử lại 1 lần nếu máy chủ quá tải tạm thời)
   const handleSubmit = async () => {
     if (!requireSmartlinkUnlock()) return;
     if (!selectedCa) {
@@ -202,41 +209,76 @@ function UploadContent() {
 
     setIsParsing(true);
     setErrorMessage(null);
-    setParsingStep('Đang tải tệp PDF lên máy chủ...');
+    setErrorMeta(null);
+    setParsingStep('Đang tải tệp PDF lên hệ thống...');
 
     try {
       const currentUserId = candidate?.uid || candidate?.id || candidate?.sbd || candidate?.email || '';
       const currentUserName = candidate?.fullName || candidate?.username || candidate?.sbd || '';
       const currentUserEmail = candidate?.email || '';
 
-      const formData = new FormData();
-      formData.append('file', examFile);
-      if (answerFile) formData.append('answerFile', answerFile);
-      formData.append('paperCode', selectedCa);
-      formData.append('examTitle', examTitle);
-      formData.append('durationMinutes', examDuration);
-      formData.append('isPublic', String(isPublic));
-      if (currentUserId) {
-        formData.append('ownerId', currentUserId);
-        formData.append('userId', currentUserId);
-        formData.append('ownerName', currentUserName);
-        formData.append('ownerEmail', currentUserEmail);
+      const buildFormData = () => {
+        const fd = new FormData();
+        fd.append('file', examFile);
+        if (answerFile) fd.append('answerFile', answerFile);
+        fd.append('paperCode', selectedCa);
+        fd.append('examTitle', examTitle);
+        fd.append('durationMinutes', examDuration);
+        fd.append('isPublic', String(isPublic));
+        if (currentUserId) {
+          fd.append('ownerId', currentUserId);
+          fd.append('userId', currentUserId);
+          fd.append('ownerName', currentUserName);
+          fd.append('ownerEmail', currentUserEmail);
+        }
+        return fd;
+      };
+
+      const callParseApi = async () => {
+        const res = await fetch('/api/admin/import-pdf', {
+          method: 'POST',
+          body: buildFormData(),
+        });
+        const body = await res.json().catch(() => ({}));
+        return { res, body };
+      };
+
+      setParsingStep('Hệ thống đang đọc nội dung, hình ảnh và công thức trong tệp PDF...');
+
+      let { res, body } = await callParseApi();
+
+      // Nếu máy chủ tạm thời quá tải (503/429/504/502 hoặc retryable=true), tự động đợi 4s rồi thử lại 1 lần
+      const isTransientStatus = [429, 502, 503, 504].includes(res.status);
+      if (!res.ok && (body?.retryable === true || isTransientStatus)) {
+        for (let sec = 4; sec >= 1; sec--) {
+          setParsingStep(`Máy chủ đọc đề đang đông người dùng, đang tự động thử lại sau ${sec} giây...`);
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        setParsingStep('Đang thử đọc lại tệp đề thi qua kênh dự phòng...');
+        ({ res, body } = await callParseApi());
       }
-
-      setParsingStep('AI Gemini đang phân tích thị giác và bóc tách cấu trúc 4 dạng câu...');
-
-      const res = await fetch('/api/admin/import-pdf', {
-        method: 'POST',
-        body: formData,
-      });
 
       if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || `Máy chủ trả về mã lỗi: ${res.status}`);
+        const retryable = Boolean(body?.retryable || [429, 502, 503, 504].includes(res.status));
+        const serverMsg =
+          typeof body?.error === 'string' && body.error.trim()
+            ? body.error.trim()
+            : retryable
+            ? 'Hệ thống đọc đề hiện đang có nhiều người truy cập cùng lúc nên tạm thời quá tải. Tệp PDF của bạn vẫn bình thường — bạn hãy bấm Thử lại nhé.'
+            : 'Không thể đọc được nội dung từ tệp PDF này. Vui lòng kiểm tra xem tệp có bị hỏng hoặc bị khóa mật khẩu hay không.';
+
+        setErrorMeta({
+          title: retryable ? 'Hệ thống đang tạm thời quá tải' : 'Không đọc được tệp PDF',
+          detail: serverMsg,
+          isRetryable: retryable,
+        });
+        setErrorMessage(serverMsg);
+        setParsedData(null);
+        return;
       }
 
-      setParsingStep('Đang chuẩn hóa công thức LaTeX và kiểm tra tính toàn vẹn...');
-      const data = await res.json();
+      setParsingStep('Đang chuẩn hóa công thức Toán và kiểm tra cấu trúc câu hỏi...');
+      const data = body;
 
       const examId = data.id || `${selectedCa.toLowerCase()}_${Date.now()}`;
       const examPayload = {
@@ -263,8 +305,15 @@ function UploadContent() {
       setShowGateWarning(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error('Lỗi gọi API AI:', msg);
-      setErrorMessage(`Không thể bóc tách đề: ${msg}. Vui lòng kiểm tra lại file PDF.`);
+      console.error('Lỗi gọi API đọc đề:', msg);
+      const detail =
+        'Kết nối tới máy chủ tạm thời bị gián đoạn. Tệp PDF của bạn vẫn an toàn — vui lòng bấm Thử lại ngay bên dưới.';
+      setErrorMeta({
+        title: 'Kết nối tạm thời gián đoạn',
+        detail,
+        isRetryable: true,
+      });
+      setErrorMessage(detail);
       setParsedData(null);
     } finally {
       setIsParsing(false);
@@ -1033,12 +1082,46 @@ function UploadContent() {
             </div>
 
             <div className="mt-8 pt-4 space-y-3">
-              {errorMessage && (
+              {errorMeta ? (
+                <div
+                  className={`p-3.5 rounded-2xl border text-xs space-y-2.5 ${
+                    errorMeta.isRetryable
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-red-50 border-red-300 text-red-900'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        errorMeta.isRetryable ? 'text-amber-600' : 'text-red-600'
+                      }`}
+                    />
+                    <div className="space-y-1">
+                      <div className="font-extrabold text-xs sm:text-sm">
+                        {errorMeta.title}
+                      </div>
+                      <p className="font-medium leading-relaxed opacity-95">
+                        {errorMeta.detail}
+                      </p>
+                    </div>
+                  </div>
+                  {errorMeta.isRetryable && !isParsing && (
+                    <button
+                      type="button"
+                      onClick={handleSubmit}
+                      className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Thử đọc lại đề ngay</span>
+                    </button>
+                  )}
+                </div>
+              ) : errorMessage ? (
                 <div className="p-3 bg-red-50 border border-red-300 rounded-xl text-red-900 text-xs flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                   <span className="font-medium leading-relaxed">{errorMessage}</span>
                 </div>
-              )}
+              ) : null}
 
               {isParsing && (
                 <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-800 text-xs flex items-center gap-2">
@@ -1056,14 +1139,14 @@ function UploadContent() {
                 {isParsing ? (
                   <span className="flex items-center justify-center gap-2">
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>Đang bóc tách đề...</span>
+                    <span>Đang đọc & bóc tách đề...</span>
                   </span>
                 ) : !isUploadUnlocked ? (
                   `Bấm liên kết 2 lần để mở khóa (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS})`
                 ) : !selectedCa ? (
                   'Vui lòng chọn loại đề thi ở Bước 1'
                 ) : (
-                  `Bóc tách đề ${selectedCa} với AI Gemini`
+                  `Bóc tách đề ${selectedCa} tự động`
                 )}
               </button>
 

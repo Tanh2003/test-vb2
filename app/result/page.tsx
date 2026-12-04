@@ -663,7 +663,7 @@ function ResultContent() {
 
                           <button
                             onClick={() =>
-                              router.push(`/exam?id=${item.examId}&ca=${item.paperCode}`)
+                              router.push(`/exam?id=${item.examId}&ca=${item.paperCode}&attempt=${Date.now()}`)
                             }
                             className="p-2.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-600 transition cursor-pointer"
                             title="Làm lại đề thi này"
@@ -706,7 +706,7 @@ function ResultContent() {
                   <button
                     onClick={() =>
                       router.push(
-                        `/exam?id=${currentResult.examId}&ca=${currentResult.paperCode}`
+                        `/exam?id=${currentResult.examId}&ca=${currentResult.paperCode}&attempt=${Date.now()}`
                       )
                     }
                     className="px-4 py-2 rounded-xl bg-[#c1121f] hover:bg-[#a50f1a] text-white font-bold text-xs sm:text-sm shadow-xs flex items-center gap-1.5 transition cursor-pointer"

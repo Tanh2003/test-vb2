@@ -102,6 +102,18 @@ function ExamContent() {
       setTimeLeft(totalSec);
       initialDurationRef.current = totalSec;
 
+      // Reset triệt để trạng thái bài làm & nộp bài cũ (tránh kẹt khi Next.js giữ <Activity> cache)
+      hasSubmittedRef.current = false;
+      setIsSubmitting(false);
+      setShowSubmitModal(false);
+      setShowMobilePalette(false);
+      setLoadError(null);
+      setEssayText('');
+      setMcAnswers({});
+      setShortAnswers({});
+      setActiveTab('essay');
+      setActiveQuestion(null);
+
       setIsLoadingExam(false);
     },
     [caParam],
@@ -112,6 +124,11 @@ function ExamContent() {
     let ignore = false;
 
     const loadExamData = async () => {
+      hasSubmittedRef.current = false;
+      setIsSubmitting(false);
+      setShowSubmitModal(false);
+      setShowMobilePalette(false);
+      setLoadError(null);
       setIsLoadingExam(true);
 
       // Thử load từ localStorage theo examId
@@ -407,7 +424,7 @@ function ExamContent() {
     }
 
     // 3. Chuyển hướng ngay sang trang kết quả chi tiết
-    router.push(`/result?id=${submissionId}`);
+    router.replace(`/result?id=${submissionId}`);
   }, [
     paperCode,
     essayText,
@@ -424,8 +441,18 @@ function ExamContent() {
     router,
   ]);
 
+  // Dọn dẹp modal / trạng thái đang nộp khi rời màn hình hoặc <Activity> ẩn đi
+  useEffect(() => {
+    return () => {
+      setIsSubmitting(false);
+      setShowSubmitModal(false);
+      setShowMobilePalette(false);
+    };
+  }, []);
+
   // 4. Bộ đếm ngược thời gian & Tự động nộp bài khi hết giờ
   useEffect(() => {
+    if (isLoadingExam || isSubmitting) return;
     const timer = setInterval(() => {
       setTimeLeft((t) => {
         if (t <= 1) {
@@ -436,7 +463,7 @@ function ExamContent() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isLoadingExam, isSubmitting]);
 
   useEffect(() => {
     if (timeLeft === 0 && !hasSubmittedRef.current && !isLoadingExam && questions.length > 0) {
@@ -1197,6 +1224,14 @@ function ExamContent() {
   );
 }
 
+function ExamKeyedWrapper() {
+  const searchParams = useSearchParams();
+  const id = searchParams.get('id') || '';
+  const ca = searchParams.get('ca') || '';
+  const attempt = searchParams.get('attempt') || '';
+  return <ExamContent key={`${id}_${ca}_${attempt}`} />;
+}
+
 export default function ExamPage() {
   return (
     <Suspense
@@ -1206,7 +1241,7 @@ export default function ExamPage() {
         </div>
       }
     >
-      <ExamContent />
+      <ExamKeyedWrapper />
     </Suspense>
   );
 }
