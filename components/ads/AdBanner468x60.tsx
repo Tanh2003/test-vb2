@@ -14,6 +14,7 @@ export default function AdBanner468x60({ className = '' }: AdBanner468x60Props) 
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
+  <base target="_blank" />
   <style>
     html, body {
       margin: 0;
@@ -53,6 +54,7 @@ export default function AdBanner468x60({ className = '' }: AdBanner468x60Props) 
           <iframe
             title="Banner quảng cáo 468x60"
             srcDoc={srcDoc}
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"
             width={468}
             height={60}
             scrolling="no"
