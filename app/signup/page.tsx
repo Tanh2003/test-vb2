@@ -295,7 +295,7 @@ function SignupForm() {
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 font-sans">
       {/* Cột trái: Thương hiệu CAND & Thông điệp */}
-      <div className="bg-[#0f2d22] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
+      <div className="bg-[#0f2d22] text-white p-5 sm:p-10 lg:p-16 flex flex-col justify-between relative overflow-hidden">
         {/* Header Logo */}
         <div className="flex items-center gap-3.5 z-10">
           <div className="w-10 h-10 sm:w-11 sm:h-11 relative flex items-center justify-center shrink-0">
@@ -319,13 +319,13 @@ function SignupForm() {
         </div>
 
         {/* Nội dung trung tâm */}
-        <div className="my-auto py-12 sm:py-16 max-w-lg z-10">
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white leading-[1.25] mb-5 tracking-tight">
+        <div className="my-auto py-4 sm:py-10 lg:py-16 max-w-lg z-10">
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white leading-[1.25] mb-2 sm:mb-5 tracking-tight">
             {step === 'form'
               ? 'Tạo tài khoản để tải đề lên và làm bài online'
               : 'Xác thực email đăng ký tài khoản an toàn'}
           </h1>
-          <p className="text-sm sm:text-base text-emerald-100/80 font-normal">
+          <p className="text-xs sm:text-base text-emerald-100/80 font-normal">
             {step === 'form'
               ? 'Đăng ký xong là dùng được 2 lượt tải đề miễn phí.'
               : 'Hệ thống gửi mã OTP xác nhận về Gmail để bảo vệ tài khoản của bạn.'}
@@ -333,14 +333,14 @@ function SignupForm() {
         </div>
 
         {/* Footer ca thi */}
-        <div className="text-xs sm:text-sm text-emerald-100/60 font-semibold tracking-widest z-10">
+        <div className="text-xs sm:text-sm text-emerald-100/60 font-semibold tracking-widest z-10 hidden sm:block">
           CA1 · CA2 · CA3 · CA4
         </div>
       </div>
 
       {/* Cột phải: Form Đăng ký hoặc Form OTP */}
       <div className="bg-[#f7f8f7] flex items-center justify-center p-4 sm:p-8 lg:p-12">
-        <div className="w-full max-w-[440px] bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-8 sm:p-10 transition-all">
+        <div className="w-full max-w-[440px] bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-5 sm:p-10 transition-all">
           
           {/* ==================================================== */}
           {/* GIAO DIỆN BƯỚC 1: ĐIỀN THÔNG TIN ĐĂNG KÝ */}
@@ -532,7 +532,7 @@ function SignupForm() {
               )}
 
               {/* 6 Ô NHẬP SỐ OTP */}
-              <div className="flex justify-between gap-2 sm:gap-2.5 mb-6">
+              <div className="grid grid-cols-6 gap-1.5 sm:gap-2.5 mb-6">
                 {otp.map((digit, idx) => (
                   <input
                     key={idx}
@@ -546,7 +546,7 @@ function SignupForm() {
                     onChange={(e) => handleOtpChange(idx, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(idx, e)}
                     onPaste={handleOtpPaste}
-                    className={`w-11 h-13 sm:w-12 sm:h-14 text-center text-xl sm:text-2xl font-black rounded-xl border transition focus:outline-none ${
+                    className={`w-full h-12 sm:h-14 text-center text-lg sm:text-2xl font-black rounded-xl border transition focus:outline-none ${
                       digit
                         ? 'border-emerald-600 bg-emerald-50/50 text-[#0f2d22] ring-1 ring-emerald-500'
                         : 'border-slate-300 bg-white text-slate-800 focus:border-[#0f2d22] focus:ring-1 focus:ring-[#0f2d22]'

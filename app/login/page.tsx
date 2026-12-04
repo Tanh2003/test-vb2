@@ -61,7 +61,7 @@ function LoginForm() {
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 font-sans">
       {/* Cột trái: Thương hiệu CAND & Thông điệp */}
-      <div className="bg-[#0f2d22] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
+      <div className="bg-[#0f2d22] text-white p-5 sm:p-10 lg:p-16 flex flex-col justify-between relative overflow-hidden">
         {/* Header Logo */}
         <div className="flex items-center gap-3.5 z-10">
           <div className="w-10 h-10 sm:w-11 sm:h-11 relative flex items-center justify-center shrink-0">
@@ -85,24 +85,24 @@ function LoginForm() {
         </div>
 
         {/* Nội dung trung tâm */}
-        <div className="my-auto py-12 sm:py-16 max-w-lg z-10">
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white leading-[1.25] mb-5 tracking-tight">
+        <div className="my-auto py-4 sm:py-10 lg:py-16 max-w-lg z-10">
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white leading-[1.25] mb-2 sm:mb-5 tracking-tight">
             Tải đề PDF của bạn lên, thi online theo từng ca
           </h1>
-          <p className="text-sm sm:text-base text-emerald-100/80 font-normal">
+          <p className="text-xs sm:text-base text-emerald-100/80 font-normal">
             Hai lượt tải đề đầu tiên miễn phí.
           </p>
         </div>
 
         {/* Footer ca thi */}
-        <div className="text-xs sm:text-sm text-emerald-100/60 font-semibold tracking-widest z-10">
+        <div className="text-xs sm:text-sm text-emerald-100/60 font-semibold tracking-widest z-10 hidden sm:block">
           CA1 · CA2 · CA3 · CA4
         </div>
       </div>
 
       {/* Cột phải: Form Đăng nhập dạng Card */}
       <div className="bg-[#f7f8f7] flex items-center justify-center p-4 sm:p-8 lg:p-12">
-        <div className="w-full max-w-[430px] bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-8 sm:p-10">
+        <div className="w-full max-w-[430px] bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-5 sm:p-10">
           {/* Tiêu đề */}
           <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f2d22] mb-6">
             Đăng nhập

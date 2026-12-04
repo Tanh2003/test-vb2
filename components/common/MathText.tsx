@@ -21,7 +21,7 @@ export const MathText: React.FC<MathTextProps> = ({ text, className = '' }) => {
         if (part.startsWith('$$') && part.endsWith('$$') && part.length >= 4) {
           const math = part.slice(2, -2).trim();
           return (
-            <span key={index} className="block my-2 overflow-x-auto">
+            <span key={index} className="block my-2 max-w-full overflow-x-auto">
               <BlockMath math={math} errorColor="#ef4444" />
             </span>
           );
@@ -30,7 +30,7 @@ export const MathText: React.FC<MathTextProps> = ({ text, className = '' }) => {
         if (part.startsWith('$') && part.endsWith('$') && part.length >= 2) {
           const math = part.slice(1, -1).trim();
           return (
-            <span key={index} className="inline-block mx-0.5">
+            <span key={index} className="inline-block mx-0.5 max-w-full overflow-x-auto align-middle">
               <InlineMath math={math} errorColor="#ef4444" />
             </span>
           );

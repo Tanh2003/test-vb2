@@ -68,8 +68,9 @@ function ExamContent() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingExam, setIsLoadingExam] = useState(true);
 
-  // Trạng thái modal nộp bài & đang nộp bài
+  // Trạng thái modal nộp bài, bảng câu hỏi mobile & đang nộp bài
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [showMobilePalette, setShowMobilePalette] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const questionRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -521,40 +522,40 @@ function ExamContent() {
     <div className="min-h-screen bg-[#f7f8f7] text-slate-800 font-sans flex flex-col justify-between">
       {/* ===== HEADER STICKY (XANH RÊU CAND) ===== */}
       <header className="sticky top-0 z-40 bg-[#0f2d22] text-white shadow-md border-b border-emerald-900/60">
-        <div className="max-w-[1440px] mx-auto flex items-center justify-between px-4 sm:px-6 py-3 gap-4">
-          <div className="flex items-center gap-3 sm:gap-4 text-xs sm:text-sm">
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3 gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 text-xs sm:text-sm min-w-0 flex-1">
             <Link
               href="/select-exam"
-              className="p-1.5 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-200 transition cursor-pointer"
+              className="p-1.5 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-200 transition cursor-pointer shrink-0"
               title="Về danh sách đề"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-emerald-100">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-medium text-emerald-100 hidden md:inline shrink-0">
                 SBD: <strong className="text-amber-400 font-mono text-sm">{sbd}</strong>
               </span>
-              <span className="text-emerald-700">|</span>
-              <span className="font-medium text-emerald-100">
+              <span className="text-emerald-700 hidden md:inline shrink-0">|</span>
+              <span className="font-medium text-emerald-100 truncate">
                 Mã đề: <strong className="text-amber-400 font-extrabold">{paperCode}</strong> &bull;{' '}
                 {meta.subject}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             <div
-              className={`flex items-center gap-1.5 font-mono text-sm sm:text-base font-extrabold px-3 py-1.5 rounded-xl border ${timerColor}`}
+              className={`flex items-center gap-1.5 font-mono text-xs sm:text-base font-extrabold px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border ${timerColor}`}
             >
-              <Clock className="w-4 h-4 shrink-0" />
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>{formatTime(timeLeft)}</span>
             </div>
             <button
               onClick={handleOpenSubmitModal}
               disabled={isSubmitting}
-              className="flex items-center gap-1.5 px-4 py-2 bg-[#c1121f] hover:bg-[#a50f1a] transition rounded-xl text-xs sm:text-sm font-bold text-white shadow-md shadow-red-950/30 cursor-pointer active:scale-[0.97] disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 bg-[#c1121f] hover:bg-[#a50f1a] transition rounded-xl text-xs sm:text-sm font-bold text-white shadow-md shadow-red-950/30 cursor-pointer active:scale-[0.97] disabled:opacity-50 whitespace-nowrap"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>{isSubmitting ? 'Đang chấm điểm...' : 'Nộp bài'}</span>
             </button>
           </div>
@@ -562,49 +563,49 @@ function ExamContent() {
       </header>
 
       {/* ===== MAIN EXAM LAYOUT ===== */}
-      <div className="max-w-[1440px] w-full mx-auto grid grid-cols-12 gap-5 px-4 sm:px-6 py-6 flex-1">
+      <div className="max-w-[1440px] w-full mx-auto grid grid-cols-12 gap-5 px-3 sm:px-6 py-4 sm:py-6 pb-20 lg:pb-6 flex-1">
         {/* ===== CỘT TRÁI (9 cột) ===== */}
-        <main className="col-span-12 lg:col-span-9 space-y-5">
+        <main className="col-span-12 lg:col-span-9 space-y-5 min-w-0">
           {/* Tabs chuyển đổi Phần I / Phần II */}
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 sm:flex gap-2">
             <button
               onClick={() => setActiveTab('essay')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+              className={`flex items-center justify-center sm:justify-start gap-2 px-3 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold text-center transition cursor-pointer ${
                 activeTab === 'essay'
                   ? 'bg-[#0f2d22] text-white shadow-xs'
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
-              <FileText className="w-4 h-4" />
-              <span>Phần I: Tự luận (30 điểm)</span>
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>Phần I: Tự luận (30đ)</span>
             </button>
             <button
               onClick={() => setActiveTab('mc')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+              className={`flex items-center justify-center sm:justify-start gap-2 px-3 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold text-center transition cursor-pointer ${
                 activeTab === 'mc'
                   ? 'bg-[#0f2d22] text-white shadow-xs'
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
-              <Calculator className="w-4 h-4" />
-              <span>Phần II: Trắc nghiệm & Trả lời ngắn (70 điểm)</span>
+              <Calculator className="w-4 h-4 shrink-0" />
+              <span>Phần II: Trắc nghiệm (70đ)</span>
             </button>
           </div>
 
           {/* ===== TAB TỰ LUẬN ===== */}
           {activeTab === 'essay' && (
             <div className="space-y-4">
-              <div className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-7 shadow-sm space-y-3">
-                <div className="flex items-center justify-between text-xs font-bold text-slate-600 border-b border-slate-100 pb-3">
+              <div className="bg-white border border-slate-200/90 rounded-3xl p-4 sm:p-7 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600 border-b border-slate-100 pb-3">
                   <div className="flex items-center gap-2 text-[#0f2d22] uppercase tracking-wider">
-                    <Flag className="w-4 h-4 text-amber-500" />
+                    <Flag className="w-4 h-4 text-amber-500 shrink-0" />
                     <span>Đề bài Nghị luận Xã hội</span>
                   </div>
                   <span className="text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full">
                     30 Điểm &bull; Tối thiểu 500 chữ
                   </span>
                 </div>
-                <div className="text-slate-800 leading-relaxed text-sm sm:text-base font-normal">
+                <div className="text-slate-800 leading-relaxed text-sm sm:text-base font-normal break-words">
                   <MathText text={essayPrompt} />
                 </div>
               </div>
@@ -613,21 +614,21 @@ function ExamContent() {
                 <textarea
                   value={essayText}
                   onChange={(e) => setEssayText(e.target.value)}
-                  rows={18}
+                  rows={12}
                   placeholder="Nhập nội dung bài làm tự luận của bạn tại đây..."
-                  className="w-full bg-white border border-slate-300 rounded-3xl p-6 text-slate-900 placeholder-slate-400 resize-y focus:outline-none focus:border-[#0f2d22] focus:ring-1 focus:ring-[#0f2d22] leading-relaxed shadow-sm text-sm sm:text-base font-sans"
+                  className="w-full bg-white border border-slate-300 rounded-3xl p-4 sm:p-6 pb-14 sm:pb-14 text-slate-900 placeholder-slate-400 resize-y focus:outline-none focus:border-[#0f2d22] focus:ring-1 focus:ring-[#0f2d22] leading-relaxed shadow-sm text-sm sm:text-base font-sans"
                 />
                 <div
-                  className={`absolute bottom-4 right-5 text-xs sm:text-sm font-bold px-3.5 py-1.5 rounded-xl border backdrop-blur flex items-center gap-1.5 shadow-2xs ${
+                  className={`absolute bottom-3 right-3 sm:bottom-4 sm:right-5 text-[11px] sm:text-sm font-bold px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-xl border backdrop-blur flex items-center gap-1.5 shadow-2xs ${
                     wordCount >= 500
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                       : 'bg-red-50 border-red-300 text-red-700'
                   }`}
                 >
                   {wordCount >= 500 ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
                   ) : (
-                    <AlertCircle className="w-4 h-4 text-red-500" />
+                    <AlertCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-500 shrink-0" />
                   )}
                   <span>
                     {wordCount}/500 chữ {wordCount >= 500 ? '(Đã đạt tối thiểu)' : '(Chưa đủ 500 chữ)'}
@@ -647,7 +648,7 @@ function ExamContent() {
                   <div
                     key={grp.id}
                     id={`group-${grp.id}`}
-                    className="bg-purple-50/80 border border-purple-200 rounded-3xl p-6 space-y-2.5 shadow-xs"
+                    className="bg-purple-50/80 border border-purple-200 rounded-3xl p-4 sm:p-6 space-y-2.5 shadow-xs"
                   >
                     <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-extrabold text-purple-900 border-b border-purple-200/60 pb-2">
                       <Layers className="w-4 h-4 text-purple-700 shrink-0" />
@@ -676,7 +677,7 @@ function ExamContent() {
                     {groupStart && (
                       <div
                         id={`group-${groupStart.id}`}
-                        className="bg-purple-50/80 border border-purple-200 rounded-3xl p-6 space-y-2.5 shadow-xs transition"
+                        className="bg-purple-50/80 border border-purple-200 rounded-3xl p-4 sm:p-6 space-y-2.5 shadow-xs transition"
                       >
                         <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-extrabold text-purple-900 border-b border-purple-200/60 pb-2">
                           <Layers className="w-4 h-4 text-purple-700 shrink-0" />
@@ -695,7 +696,7 @@ function ExamContent() {
                       ref={(el) => {
                         questionRefs.current[key] = el;
                       }}
-                      className={`bg-white border rounded-3xl p-6 sm:p-7 transition-all space-y-4 shadow-sm ${
+                      className={`bg-white border rounded-3xl p-4 sm:p-6 transition-all space-y-4 shadow-sm ${
                         isActive
                           ? 'border-emerald-600 ring-2 ring-emerald-100'
                           : 'border-slate-200/90 hover:border-slate-300'
@@ -757,7 +758,7 @@ function ExamContent() {
                           {(q.options || []).map((opt) => (
                             <label
                               key={opt.key}
-                              className={`flex items-center gap-3.5 p-3.5 rounded-2xl border cursor-pointer transition select-none ${
+                              className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition select-none ${
                                 mcAnswers[key] === opt.key
                                   ? 'bg-emerald-50/90 border-emerald-600 text-emerald-950 font-semibold ring-1 ring-emerald-500 shadow-xs'
                                   : 'border-slate-200 bg-white hover:border-emerald-500 hover:bg-emerald-50/20 text-slate-800'
@@ -768,12 +769,12 @@ function ExamContent() {
                                 name={`q_${key}`}
                                 checked={mcAnswers[key] === opt.key}
                                 onChange={() => setMcAnswers((p) => ({ ...p, [key]: opt.key }))}
-                                className="accent-emerald-700 w-4 h-4 cursor-pointer"
+                                className="accent-emerald-700 w-4 h-4 mt-0.5 shrink-0 cursor-pointer"
                               />
-                              <span className="font-black text-sm text-slate-500 mr-0.5">
+                              <span className="font-black text-sm text-slate-500 mr-0.5 shrink-0">
                                 {opt.key}.
                               </span>
-                              <div className="text-sm">
+                              <div className="text-sm min-w-0 flex-1 break-words">
                                 <MathText text={opt.text} />
                               </div>
                             </label>
@@ -944,6 +945,136 @@ function ExamContent() {
           </div>
         </aside>
       </div>
+
+      {/* ===== NÚT NỔI & DRAWER BẢNG CÂU HỎI CHO ĐIỆN THOẠI / TABLET ===== */}
+      <button
+        type="button"
+        onClick={() => setShowMobilePalette(true)}
+        className="lg:hidden fixed bottom-4 right-4 z-40 px-4 py-3 rounded-2xl bg-[#0f2d22] hover:bg-[#184232] text-white shadow-xl border border-emerald-700/80 flex items-center gap-2 text-xs font-bold cursor-pointer active:scale-[0.97] transition"
+      >
+        <Layers className="w-4 h-4 text-amber-400 shrink-0" />
+        <span>
+          Bảng câu hỏi ({answeredCount}/{questions.length})
+        </span>
+      </button>
+
+      {showMobilePalette && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowMobilePalette(false)}
+        >
+          <div
+            className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200 max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-xs uppercase tracking-widest text-slate-700 font-extrabold">
+                Bảng câu hỏi ({paperCode} &bull; {questions.length} câu)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowMobilePalette(false)}
+                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+                aria-label="Đóng bảng câu hỏi"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('essay');
+                setActiveQuestion(null);
+                setShowMobilePalette(false);
+              }}
+              className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
+                activeTab === 'essay'
+                  ? 'bg-[#0f2d22] text-white shadow-xs'
+                  : wordCount >= 1
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <FileText className="w-4 h-4" />
+              <span>Tự luận ({wordCount >= 500 ? 'Đủ 500 chữ' : `${wordCount}/500`})</span>
+            </button>
+
+            <div className="grid grid-cols-5 gap-2 max-h-[42vh] overflow-y-auto pr-1">
+              {questions.map((q) => {
+                const num = q.number;
+                const answered = isAnswered(num);
+                const isActive = activeQuestion === String(num);
+
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => {
+                      scrollToQuestion(num);
+                      setShowMobilePalette(false);
+                    }}
+                    title={`Câu ${num}`}
+                    className={`w-full aspect-square rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center justify-center ${
+                      isActive
+                        ? 'bg-[#0f2d22] text-white ring-2 ring-emerald-400 shadow-xs'
+                        : answered
+                        ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
+                    }`}
+                  >
+                    {String(num).padStart(2, '0')}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs space-y-1.5">
+              <div className="flex justify-between items-center text-slate-600 font-medium">
+                <span>Tiến độ trắc nghiệm:</span>
+                <span className="font-bold text-[#0f2d22]">
+                  {answeredCount}/{questions.length} câu
+                </span>
+              </div>
+              <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-emerald-600 h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${questions.length > 0 ? (answeredCount / questions.length) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-300 inline-block" />{' '}
+                Đã làm
+              </span>
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="w-3 h-3 rounded bg-slate-100 border border-slate-200 inline-block" />{' '}
+                Chưa làm
+              </span>
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="w-3 h-3 rounded bg-[#0f2d22] inline-block" /> Đang chọn
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowMobilePalette(false);
+                handleOpenSubmitModal();
+              }}
+              disabled={isSubmitting}
+              className="w-full py-3 px-4 bg-[#c1121f] hover:bg-[#a50f1a] transition rounded-xl text-xs font-bold text-white shadow-md shadow-red-950/20 cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              <Send className="w-4 h-4" />
+              <span>Nộp bài & Chấm điểm</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ===== MODAL XÁC NHẬN NỘP BÀI THI ===== */}
       {showSubmitModal && (

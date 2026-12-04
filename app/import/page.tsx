@@ -603,7 +603,7 @@ function UploadContent() {
         </div>
 
         {/* Notice Banner */}
-        <div className="bg-[#fffbeb] border border-amber-200/90 rounded-2xl p-4 text-xs sm:text-sm text-amber-900 font-medium flex items-center justify-between">
+        <div className="bg-[#fffbeb] border border-amber-200/90 rounded-2xl p-4 text-xs sm:text-sm text-amber-900 font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
@@ -750,7 +750,7 @@ function UploadContent() {
         {/* KHỐI 2: FORM TẢI PDF & CẤU HÌNH */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Cột trái: Vùng Upload 2 file (Đề thi + Đáp án) & Form cấu hình */}
-          <div className="lg:col-span-8 bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm space-y-6">
+          <div className="lg:col-span-8 bg-white rounded-3xl p-4 sm:p-8 border border-slate-100 shadow-sm space-y-6">
             {!isUploadUnlocked ? (
               <div className="p-4 bg-red-50 border-2 border-dashed border-red-300 rounded-2xl text-red-900 flex items-center gap-3">
                 <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
@@ -935,7 +935,7 @@ function UploadContent() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Thời gian làm bài (phút)
@@ -982,7 +982,7 @@ function UploadContent() {
           </div>
 
           {/* Cột phải: Thông tin xử lý & Bấm bóc tách */}
-          <div className="lg:col-span-4 bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm flex flex-col justify-between">
+          <div className="lg:col-span-4 bg-white rounded-3xl p-4 sm:p-8 border border-slate-100 shadow-sm flex flex-col justify-between">
             <div className="space-y-4">
               <h2 className="text-lg font-bold text-slate-900 border-b border-slate-100 pb-2">
                 Thông tin xử lý AI

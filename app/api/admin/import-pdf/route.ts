@@ -128,9 +128,9 @@ async function callGeminiPdf<T>(
       responseMimeType: 'application/json',
       responseSchema: schema,
       temperature: 0,
-      thinkingConfig: {
-        thinkingLevel: 'MINIMAL', // TỐI ƯU CỰC QUAN TRỌNG: Tắt suy nghĩ kéo dài, xuất thẳng JSON trong vài giây
-      },
+      // thinkingConfig: {
+      //   thinkingLevel: 'LOW', // TỐI ƯU CỰC QUAN TRỌNG: Tắt suy nghĩ kéo dài, xuất thẳng JSON trong vài giây
+      // },
     };
 
     // 2. Vòng lặp duyệt qua candidateModels: Mỗi model tối đa 35s timeout để đảm bảo toàn bộ request dưới 120s

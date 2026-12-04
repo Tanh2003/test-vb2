@@ -234,7 +234,7 @@ export default function HomePage() {
               Hệ thống lưu trữ đề thi cá nhân bảo mật theo từng tài khoản và ngân hàng đề thi chuẩn Bộ Công An.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {isAdmin && (
               <Link
                 href="/admin"
@@ -519,9 +519,9 @@ export default function HomePage() {
         {/* SECTION 1: BỘ ĐỀ MIỄN PHÍ (Chỉ hiển thị đề công khai do Admin đăng lên Firebase) */}
         {(sourceFilter === 'ALL' || sourceFilter === 'FREE') && (
           <div className="space-y-4 pt-4 border-t border-slate-200/80">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
                     Bộ đề miễn phí (Đề công khai do Admin đăng)
                   </h2>
@@ -533,7 +533,7 @@ export default function HomePage() {
                   Các đề thi chuẩn được Ban Quản trị đăng tải công khai cho toàn bộ thí sinh
                 </p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 {isAdmin && (
                   <Link
                     href="/admin"
@@ -604,7 +604,7 @@ export default function HomePage() {
 
         {/* SECTION 3: TIN TỨC & BÀI VIẾT BLOG CỦA ADMIN */}
         <div className="space-y-4 pt-6 border-t border-slate-200/80">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">

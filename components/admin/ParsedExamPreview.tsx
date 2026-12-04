@@ -264,7 +264,7 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
   return (
     <div className="space-y-6 text-slate-800">
       {/* 1. HEADER THÔNG TIN ĐỀ & THỐNG KÊ (NỀN TRẮNG SÁNG CAO CẤP) */}
-      <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-sm space-y-4">
+      <div className="bg-white border border-slate-200/90 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-3">
             <span className="px-3.5 py-1.5 rounded-xl font-extrabold text-sm sm:text-base tracking-wider bg-[#0f2d22] text-amber-400 shadow-xs">
@@ -280,7 +280,7 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <span
               className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 ${
                 isMatchedExpected
@@ -334,7 +334,7 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
         )}
 
         {/* 5 Thẻ thống kê dạng câu (Nền nhẹ sáng) */}
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 pt-1">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
           <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 text-center">
             <div className="text-xs text-slate-500 font-semibold mb-0.5">Trắc nghiệm MCQ</div>
             <div className="text-lg font-extrabold text-blue-700">{counts.mcq} câu</div>
@@ -833,7 +833,7 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                             onChange={(e) => updateOptionText(originalIdx, opt.key, e.target.value)}
                             className="w-full bg-transparent text-slate-800 text-xs sm:text-sm focus:outline-none"
                           />
-                          <div className="shrink-0 text-slate-600 pl-2.5 border-l border-slate-200 max-w-[130px] truncate text-xs">
+                          <div className="hidden sm:block shrink-0 text-slate-600 pl-2.5 border-l border-slate-200 max-w-[130px] truncate text-xs">
                             <MathText text={opt.text} />
                           </div>
                         </div>
@@ -845,7 +845,7 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                 {/* Dạng Trả lời ngắn số (short_numeric) */}
                 {q.type === 'short_numeric' && (
                   <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4 flex flex-wrap items-center gap-4 text-xs">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                       <span className="font-extrabold text-emerald-900 text-sm">Đáp án số:</span>
                       <input
                         type="text"
@@ -854,7 +854,7 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                           updateQuestion(originalIdx, { correctAnswer: e.target.value })
                         }
                         placeholder="VD: 48, 6.25, 0"
-                        className="bg-white border border-emerald-300 rounded-xl px-3.5 py-2 text-sm font-mono font-bold text-emerald-900 w-40 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs"
+                        className="bg-white border border-emerald-300 rounded-xl px-3.5 py-2 text-sm font-mono font-bold text-emerald-900 w-full sm:w-40 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs"
                       />
                     </div>
                     <span className="text-slate-500 text-xs">
@@ -866,8 +866,8 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                 {/* Dạng Điền khuyết (short_blanks) */}
                 {q.type === 'short_blanks' && (
                   <div className="bg-purple-50/50 border border-purple-200 rounded-2xl p-4 space-y-3.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                         <span className="font-extrabold text-purple-900 text-sm">Đáp án điền khuyết:</span>
                         <input
                           type="text"
@@ -876,7 +876,7 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                             updateQuestion(originalIdx, { correctAnswer: e.target.value })
                           }
                           placeholder="VD: 1 - 2 hoặc 2 - 4 - 1"
-                          className="bg-white border border-purple-300 rounded-xl px-3.5 py-2 text-sm font-mono font-bold text-purple-900 w-48 focus:outline-none focus:ring-2 focus:ring-purple-500 shadow-2xs"
+                          className="bg-white border border-purple-300 rounded-xl px-3.5 py-2 text-sm font-mono font-bold text-purple-900 w-full sm:w-48 focus:outline-none focus:ring-2 focus:ring-purple-500 shadow-2xs"
                         />
                       </div>
                       <div className="flex items-center gap-2">

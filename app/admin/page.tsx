@@ -395,7 +395,7 @@ export default function AdminDashboardPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href="/import?public=true"
               className="px-4 py-2.5 rounded-xl bg-[#c1121f] hover:bg-[#a50f1a] text-white font-bold text-xs sm:text-sm shadow-md transition flex items-center gap-2 cursor-pointer active:scale-[0.98]"
@@ -463,27 +463,27 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* Thanh chuyển tab quản trị */}
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
           <button
             onClick={() => setActiveTab('exams')}
-            className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
               activeTab === 'exams'
                 ? 'bg-[#0f2d22] text-white shadow-xs'
                 : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
           >
-            <Globe className="w-4 h-4" />
+            <Globe className="w-4 h-4 shrink-0" />
             <span>Quản Lý Đề Thi Công Khai ({exams.length})</span>
           </button>
           <button
             onClick={() => setActiveTab('blogs')}
-            className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
               activeTab === 'blogs'
                 ? 'bg-[#0f2d22] text-white shadow-xs'
                 : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
           >
-            <FileText className="w-4 h-4" />
+            <FileText className="w-4 h-4 shrink-0" />
             <span>Quản Lý & Viết Bài Blog ({blogs.length})</span>
           </button>
         </div>
@@ -573,7 +573,7 @@ export default function AdminDashboardPage() {
 
                         <div className="space-y-1 flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-extrabold text-sm sm:text-base text-slate-900 leading-snug truncate">
+                            <h3 className="font-extrabold text-sm sm:text-base text-slate-900 leading-snug line-clamp-2 break-words">
                               {exam.title}
                             </h3>
                             {isPublic ? (
@@ -799,8 +799,8 @@ export default function AdminDashboardPage() {
        * MODAL SOẠN THẢO BÀI VIẾT BLOG
        * ========================================================================= */}
       {isEditorOpen && editingBlog && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-3xl w-full p-6 sm:p-8 space-y-5 my-8 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-3xl w-full p-4 sm:p-8 space-y-5 my-2 sm:my-8 max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-emerald-800" />
@@ -895,7 +895,7 @@ export default function AdminDashboardPage() {
                 />
               </div>
 
-              <div className="flex items-center gap-6 pt-1">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 pt-1">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
