@@ -10,7 +10,7 @@ import { Loader2, Eye, EyeOff } from 'lucide-react';
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get('redirect') || '/';
+  const redirectUrl = searchParams.get('redirect') || searchParams.get('callbackUrl') || '/';
 
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
@@ -110,7 +110,7 @@ function LoginForm() {
 
           {redirectUrl !== '/' && (
             <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
-              Vui lòng đăng nhập để tiếp tục truy cập tính năng upload đề thi.
+              Vui lòng đăng nhập để tiếp tục truy cập trang yêu cầu.
             </div>
           )}
 

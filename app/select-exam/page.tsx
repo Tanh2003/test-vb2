@@ -16,6 +16,8 @@ import {
   FileText,
   Cloud,
   ExternalLink,
+  Search,
+  RotateCcw,
 } from 'lucide-react';
 import { PAPER_META, PaperCode } from '@/types/exam';
 import AdNativeBanner from '@/components/ads/AdNativeBanner';
@@ -52,6 +54,8 @@ export default function SelectExamPage() {
   const [candidate, setCandidate] = useState<CandidateInfo | null>(null);
   const [selectedFilter, setSelectedFilter] = useState<'ALL' | 'CA1' | 'CA2' | 'CA3' | 'CA4'>('ALL');
   const [scopeFilter, setScopeFilter] = useState<'ALL' | 'USER' | 'SYSTEM'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [draftMap, setDraftMap] = useState<Record<string, boolean>>({});
 
   // Load candidate info
   useEffect(() => {
@@ -95,11 +99,45 @@ export default function SelectExamPage() {
     fetchExams();
   }, [fetchExams]);
 
+  // Kiểm tra các đề đang có bài làm dở còn thời gian trong trình duyệt
+  useEffect(() => {
+    if (exams.length === 0) return;
+    const nextDrafts: Record<string, boolean> = {};
+    for (const exam of exams) {
+      try {
+        const candidateKeys = currentUserId
+          ? [`exam_draft_${exam.id}_${currentUserId}`, `exam_draft_${exam.id}_guest`]
+          : [`exam_draft_${exam.id}_guest`];
+        for (const k of candidateKeys) {
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          const draft = JSON.parse(raw);
+          const hasWork =
+            Boolean(draft.essayText) ||
+            Object.keys(draft.mcAnswers || {}).length > 0 ||
+            Object.keys(draft.shortAnswers || {}).length > 0;
+          if (hasWork && typeof draft.deadlineAt === 'number' && draft.deadlineAt > Date.now() + 5000) {
+            nextDrafts[exam.id] = true;
+            break;
+          }
+        }
+      } catch {}
+    }
+    setDraftMap(nextDrafts);
+  }, [exams, currentUserId]);
+
   const filteredExams = exams.filter((e) => {
     // Lọc theo Ca (CA1/CA2/CA3/CA4)
     if (selectedFilter !== 'ALL') {
       const code = (e.paperCode || e.examCode)?.toUpperCase();
       if (code !== selectedFilter) return false;
+    }
+
+    // Lọc theo từ khoá tìm kiếm
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const hay = `${e.title || ''} ${e.subject || ''} ${e.paperCode || ''} ${e.examCode || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
     }
 
     // Lọc theo Nguồn đề (Cá nhân / Đề công khai)
@@ -236,8 +274,20 @@ export default function SelectExamPage() {
           </div>
         )}
 
-        {/* Bộ lọc 4 mã đề & Nguồn đề */}
+        {/* Bộ lọc 4 mã đề, Nguồn đề & Tìm kiếm */}
         <div className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-sm">
+          {/* Ô tìm kiếm nhanh */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm kiếm nhanh theo tên đề, môn thi hoặc mã đề (CA1, CA2, CA3, CA4)..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-[#0f2d22] focus:outline-none text-xs sm:text-sm text-slate-800 transition"
+            />
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
             {/* Lọc nguồn đề */}
             <div className="flex items-center gap-2 text-xs">
@@ -375,16 +425,23 @@ export default function SelectExamPage() {
                       <span className="px-3 py-1 rounded-xl text-xs font-black bg-[#0f2d22] text-amber-400 shadow-2xs tracking-wider">
                         MÃ ĐỀ: {pCode}
                       </span>
-                      {isMyExam ? (
-                        <span className="flex items-center gap-1 text-[11px] font-extrabold text-amber-900 bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-full">
-                          ⭐ Đề của bạn
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                          <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                          Chuẩn Bộ CA
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        {draftMap[exam.id] && (
+                          <span className="text-[10px] font-extrabold text-emerald-900 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full">
+                            Đang làm dở
+                          </span>
+                        )}
+                        {isMyExam ? (
+                          <span className="flex items-center gap-1 text-[11px] font-extrabold text-amber-900 bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-full">
+                            ⭐ Đề của bạn
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+                            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                            Chuẩn Bộ CA
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div>
@@ -427,13 +484,35 @@ export default function SelectExamPage() {
                     )}
                   </div>
 
-                  <button
-                    onClick={() => router.push(`/exam?id=${exam.id}&ca=${pCode}`)}
-                    className="mt-6 w-full py-3 px-4 bg-[#c1121f] hover:bg-[#a50f1a] text-white font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition cursor-pointer active:scale-[0.98]"
-                  >
-                    <PlayCircle className="w-4 h-4" />
-                    <span>Vào Thi Ngay</span>
-                  </button>
+                  {draftMap[exam.id] ? (
+                    <div className="mt-6 flex items-center gap-2">
+                      <button
+                        onClick={() => router.push(`/exam?id=${exam.id}&ca=${pCode}`)}
+                        className="flex-1 py-3 px-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.98] text-xs sm:text-sm"
+                      >
+                        <PlayCircle className="w-4 h-4 shrink-0" />
+                        <span>Tiếp tục làm bài</span>
+                      </button>
+                      <button
+                        onClick={() =>
+                          router.push(`/exam?id=${exam.id}&ca=${pCode}&attempt=${Date.now()}`)
+                        }
+                        title="Xoá nháp và thi lại từ đầu"
+                        className="py-3 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl border border-slate-200 flex items-center justify-center gap-1 transition cursor-pointer text-xs shrink-0"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Thi mới</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => router.push(`/exam?id=${exam.id}&ca=${pCode}`)}
+                      className="mt-6 w-full py-3 px-4 bg-[#c1121f] hover:bg-[#a50f1a] text-white font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition cursor-pointer active:scale-[0.98]"
+                    >
+                      <PlayCircle className="w-4 h-4" />
+                      <span>Vào Thi Ngay</span>
+                    </button>
+                  )}
                 </div>
               );
             })}

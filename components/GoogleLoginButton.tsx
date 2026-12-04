@@ -53,7 +53,8 @@ export default function GoogleLoginButton({
           fullName: loginData.user?.fullName || result.user.displayName || 'ĐỒNG CHÍ THÍ SINH',
           email: result.user.email || '',
           username: loginData.user?.username || result.user.email?.split('@')[0] || '',
-          examCode: 'CA1',
+          role: loginData.user?.role || 'candidate',
+          examCode: loginData.user?.examCode || 'CA1',
         })
       );
 

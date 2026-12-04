@@ -328,10 +328,10 @@ export default function ProfilePage() {
                   onChange={(e) => setProfile({ ...profile, examCode: e.target.value })}
                   className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-[#0f2d22] transition"
                 >
-                  <option value="CA1">CA1 - Toán cao cấp & Tự luận Xã hội</option>
-                  <option value="CA2">CA2 - Triết học M-L & Tự luận Xã hội</option>
-                  <option value="CA3">CA3 - Địa lý kinh tế & Tự luận Xã hội</option>
-                  <option value="CA4">CA4 - Lịch sử & Tự luận Xã hội</option>
+                  <option value="CA1">CA1 - Toán cao cấp &amp; Tự luận Xã hội</option>
+                  <option value="CA2">CA2 - Kinh tế vĩ mô &amp; Tự luận Xã hội</option>
+                  <option value="CA3">CA3 - Triết học Mác - Lênin &amp; Tự luận Xã hội</option>
+                  <option value="CA4">CA4 - Nhà nước và pháp luật &amp; Tự luận Xã hội</option>
                 </select>
               </div>
 
@@ -372,7 +372,7 @@ export default function ProfilePage() {
 
       {/* 3. FOOTER */}
       <footer className="bg-[#0a2018] text-emerald-100/60 text-xs py-6 px-4 text-center mt-12 border-t border-emerald-950">
-        [THÔNG TIN LIÊN HỆ / HỖ TRỢ]
+        Hệ Thống Luyện Thi Trực Tuyến Tuyển Sinh Văn Bằng 2 Công An Nhân Dân &bull; Hỗ trợ 4 mã đề CA1 - CA2 - CA3 - CA4
       </footer>
     </div>
   );

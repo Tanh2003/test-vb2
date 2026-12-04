@@ -58,6 +58,7 @@ export interface ParsedData {
     citation?: string;
     minWords: number;
     maxPoints: number;
+    rubric?: string;
     question?: string;
     points?: number;
   };
@@ -106,6 +107,9 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
   const [showGroups, setShowGroups] = useState(true);
   const [showEssay, setShowEssay] = useState(true);
   const [showWarnings, setShowWarnings] = useState(true);
+  const [showBulkPaste, setShowBulkPaste] = useState(false);
+  const [bulkPasteText, setBulkPasteText] = useState('');
+  const [bulkPasteNotice, setBulkPasteNotice] = useState<string | null>(null);
 
   // Chuẩn hóa danh sách câu hỏi
   const questions: PreviewQuestion[] = useMemo(() => {
@@ -242,7 +246,10 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
     updateQuestion(qIdx, { blankPool: pool });
   };
 
-  const updateEssayField = (field: 'prompt' | 'citation' | 'minWords' | 'maxPoints', val: string | number) => {
+  const updateEssayField = (
+    field: 'prompt' | 'citation' | 'minWords' | 'maxPoints' | 'rubric',
+    val: string | number
+  ) => {
     onChange({
       ...data,
       essay: {
@@ -251,6 +258,114 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
         question: field === 'prompt' ? String(val) : (data.essay.question || data.essay.prompt),
       },
     });
+  };
+
+  const handleChangeQuestionType = (qIdx: number, nextType: QuestionType) => {
+    const q = questions[qIdx];
+    if (!q || q.type === nextType) return;
+
+    const patch: Partial<PreviewQuestion> = { type: nextType };
+    if (nextType === 'mcq') {
+      const existing = new Map((q.options || []).map((o) => [o.key, o.text]));
+      patch.options = (['A', 'B', 'C', 'D'] as const).map((k) => ({
+        key: k,
+        text: existing.get(k) || '',
+      }));
+      const ans = (q.correctAnswer || '').trim().toUpperCase();
+      if (!['A', 'B', 'C', 'D'].includes(ans)) {
+        patch.correctAnswer = '';
+      } else {
+        patch.correctAnswer = ans;
+      }
+    } else if (nextType === 'short_blanks') {
+      patch.blankCount = q.blankCount && q.blankCount > 0 ? q.blankCount : Math.max(1, q.blankPool?.length || 2);
+      patch.blankPool = q.blankPool || [];
+    }
+    updateQuestion(qIdx, patch);
+  };
+
+  const handleApplyBulkAnswers = () => {
+    const raw = bulkPasteText.trim();
+    if (!raw) {
+      setBulkPasteNotice('Vui lòng dán chuỗi đáp án trước khi áp dụng.');
+      return;
+    }
+
+    const answerMap = new Map<number, string>();
+
+    // Trường hợp 1: Chuỗi chữ cái liên tiếp chỉ gồm A-D (không chứa chữ số)
+    if (!/\d/.test(raw) && /^[A-Da-d\s,;.|/-]+$/.test(raw)) {
+      const letters = raw.toUpperCase().match(/[A-D]/g) || [];
+      const mcqQuestions = questions.filter((q) => q.type === 'mcq');
+      letters.forEach((letter, idx) => {
+        if (mcqQuestions[idx]) {
+          answerMap.set(mcqQuestions[idx].number, letter);
+        }
+      });
+    } else {
+      // Trường hợp 2: Có đánh số câu: "1.A 2.C ... 46. 24" hoặc "Câu 1: A" hoặc mỗi dòng 1 câu
+      const markerRegex =
+        /(?:^|[\s,;|])(?:Câu\s*)?(\d{1,2})\s*(?:[:.)\]]|(?=[A-Da-d](?=[\s,;|]|$)))\s*/gi;
+      const matches: Array<{ num: number; contentStart: number; markerStart: number }> = [];
+      let m: RegExpExecArray | null;
+      while ((m = markerRegex.exec(raw)) !== null) {
+        matches.push({
+          num: parseInt(m[1], 10),
+          markerStart: m.index,
+          contentStart: m.index + m[0].length,
+        });
+      }
+
+      if (matches.length > 0) {
+        for (let i = 0; i < matches.length; i++) {
+          const cur = matches[i];
+          const next = matches[i + 1];
+          const valRaw = raw
+            .slice(cur.contentStart, next ? next.markerStart : raw.length)
+            .replace(/^[\s\-:]+/, '')
+            .replace(/[\s,;|]+$/, '')
+            .trim();
+          if (valRaw) {
+            answerMap.set(cur.num, valRaw);
+          }
+        }
+      } else {
+        // Fallback từng dòng "1 A" hoặc "46 12,5"
+        const lines = raw.split(/\r?\n/);
+        for (const line of lines) {
+          const lineMatch = line.trim().match(/^(?:Câu\s*)?(\d{1,2})\s+(.+)$/i);
+          if (lineMatch) {
+            answerMap.set(parseInt(lineMatch[1], 10), lineMatch[2].trim());
+          }
+        }
+      }
+    }
+
+    if (answerMap.size === 0) {
+      setBulkPasteNotice(
+        'Không nhận diện được đáp án. Ví dụ hợp lệ: "1.A 2.C 3.B ... 46. 24" hoặc "ACBD...".'
+      );
+      return;
+    }
+
+    let appliedCount = 0;
+    const updated = questions.map((q) => {
+      const val = answerMap.get(q.number);
+      if (!val) return q;
+
+      if (q.type === 'mcq') {
+        const optMatch = val.toUpperCase().match(/[A-D]/);
+        if (!optMatch) return q;
+        appliedCount++;
+        return { ...q, correctAnswer: optMatch[0] };
+      }
+
+      appliedCount++;
+      return { ...q, correctAnswer: val };
+    });
+
+    onChange({ ...data, questions: updated });
+    setBulkPasteNotice(`Đã điền tự động đáp án cho ${appliedCount} câu!`);
   };
 
   const updateGroup = (gIdx: number, patch: Partial<NonNullable<ParsedData['groups']>[0]>) => {
@@ -430,6 +545,47 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                 <MathText text={data.essay.prompt || data.essay.question || ''} />
               </div>
             </div>
+
+            <div className="pt-2 border-t border-slate-100 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Hướng dẫn chấm / Dàn ý gợi ý (Ẩn khi thi, chỉ hiện sau khi thí sinh nộp bài):
+                </label>
+                {(data.essay.prompt || '').includes('**[Hướng dẫn chấm tự luận]:**') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const marker = '**[Hướng dẫn chấm tự luận]:**';
+                      const raw = data.essay.prompt || '';
+                      const idx = raw.indexOf(marker);
+                      if (idx !== -1) {
+                        const cleanPrompt = raw.slice(0, idx).trim();
+                        const extracted = raw.slice(idx + marker.length).trim();
+                        onChange({
+                          ...data,
+                          essay: {
+                            ...data.essay,
+                            prompt: cleanPrompt,
+                            question: cleanPrompt,
+                            rubric: data.essay.rubric ? `${data.essay.rubric}\n${extracted}` : extracted,
+                          },
+                        });
+                      }
+                    }}
+                    className="text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-1 rounded-lg cursor-pointer transition"
+                  >
+                    Tách hướng dẫn chấm khỏi đề bài
+                  </button>
+                )}
+              </div>
+              <textarea
+                rows={3}
+                value={data.essay.rubric || ''}
+                onChange={(e) => updateEssayField('rubric', e.target.value)}
+                placeholder="Nhập dàn ý gợi ý hoặc thang điểm tự luận (nếu có)..."
+                className="w-full bg-amber-50/40 border border-amber-200 rounded-2xl p-3.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-amber-500 focus:bg-white transition leading-relaxed"
+              />
+            </div>
           </div>
         )}
       </div>
@@ -498,18 +654,69 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
             </div>
           </div>
 
-          {counts.missing > 0 ? (
-            <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-              <span>Bắt buộc: Còn {counts.missing} câu chưa có đáp án</span>
-            </span>
-          ) : (
-            <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Đã đủ 100% đáp án (Đủ điều kiện lưu đề)</span>
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowBulkPaste(!showBulkPaste);
+                setBulkPasteNotice(null);
+              }}
+              className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+              <span>{showBulkPaste ? 'Đóng dán nhanh' : 'Dán nhanh chuỗi đáp án'}</span>
+            </button>
+
+            {counts.missing > 0 ? (
+              <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                <span>Bắt buộc: Còn {counts.missing} câu chưa có đáp án</span>
+              </span>
+            ) : (
+              <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Đã đủ 100% đáp án (Đủ điều kiện lưu đề)</span>
+              </span>
+            )}
+          </div>
         </div>
+
+        {/* Công cụ dán nhanh đáp án hàng loạt */}
+        {showBulkPaste && (
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-slate-800">
+                Dán nhanh chuỗi đáp án (hỗ trợ nhiều định dạng):
+              </span>
+              <span className="text-[11px] text-slate-500">
+                VD: <code>1.A 2.C 3.D ... 46. 24 47. 1-2</code> hoặc <code>ABCDAB...</code>
+              </span>
+            </div>
+            <textarea
+              rows={3}
+              value={bulkPasteText}
+              onChange={(e) => setBulkPasteText(e.target.value)}
+              placeholder="Dán danh sách đáp án tại đây (VD: 1.A 2.C 3.B 4.D ... 46. 12,5 47. -3)"
+              className="w-full bg-white border border-slate-300 rounded-xl p-3 text-xs font-mono text-slate-800 focus:outline-none focus:border-[#0f2d22]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {bulkPasteNotice ? (
+                <span className="text-xs font-semibold text-emerald-800">{bulkPasteNotice}</span>
+              ) : (
+                <span className="text-[11px] text-slate-500">
+                  Hệ thống tự khớp theo số thứ tự câu hoặc theo thứ tự các câu trắc nghiệm.
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleApplyBulkAnswers}
+                className="px-4 py-2 rounded-xl bg-[#0f2d22] hover:bg-[#184232] text-white font-bold text-xs transition cursor-pointer shrink-0"
+              >
+                Áp dụng đáp án
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Ma trận nút bấm chọn đáp án nhanh */}
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10 gap-2 max-h-[360px] overflow-y-auto p-1">
@@ -703,9 +910,14 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                       Câu {q.number}
                     </span>
 
-                    {/* Badge loại câu */}
-                    <span
-                      className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
+                    {/* Chọn / đổi loại câu hỏi */}
+                    <select
+                      value={q.type}
+                      onChange={(e) =>
+                        handleChangeQuestionType(originalIdx, e.target.value as QuestionType)
+                      }
+                      title="Đổi dạng câu hỏi nếu AI phân loại chưa chuẩn"
+                      className={`text-xs font-bold px-2.5 py-1 rounded-full border cursor-pointer focus:outline-none ${
                         q.type === 'mcq'
                           ? 'bg-blue-50 text-blue-700 border-blue-200'
                           : q.type === 'short_numeric'
@@ -715,14 +927,11 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                           : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
-                      {q.type === 'mcq'
-                        ? 'Trắc nghiệm 4 phương án'
-                        : q.type === 'short_numeric'
-                        ? 'Trả lời ngắn số'
-                        : q.type === 'short_blanks'
-                        ? 'Điền khuyết chỗ trống'
-                        : 'Trả lời ngắn khái niệm'}
-                    </span>
+                      <option value="mcq">Trắc nghiệm 4 phương án</option>
+                      <option value="short_numeric">Trả lời ngắn số</option>
+                      <option value="short_blanks">Điền khuyết chỗ trống</option>
+                      <option value="short_text">Trả lời ngắn khái niệm</option>
+                    </select>
 
                     {/* Badge nhóm */}
                     {q.groupId && (

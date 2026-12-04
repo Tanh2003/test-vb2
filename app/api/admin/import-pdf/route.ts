@@ -18,21 +18,16 @@ import {
   toDomainQuestions,
 } from '@/mock/exam';
 
-const DEFAULT_GEMINI_KEY =
-  'AQ.Ab8RN6JsqD2Usk-GV4m895efhWOmTwm_10vqUHIW47qLJyE_8g';
-
 function getGeminiClients(): GoogleGenAI[] {
-  const rawKeys = process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || DEFAULT_GEMINI_KEY;
+  const rawKeys = process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || '';
   const keys = rawKeys
     .split(',')
     .map((k) => k.trim())
     .filter(Boolean);
 
-  const uniqueKeys = Array.from(new Set(keys.length > 0 ? keys : [DEFAULT_GEMINI_KEY]));
+  const uniqueKeys = Array.from(new Set(keys));
   return uniqueKeys.map((apiKey) => new GoogleGenAI({ apiKey }));
 }
-
-const geminiClients = getGeminiClients();
 
 export const maxDuration = 300; // 120s+ timeout for multi-page PDF processing
 
@@ -188,6 +183,10 @@ async function callGeminiPdf<T>(
   schema: object,
   displayName = 'exam_document.pdf'
 ): Promise<GeminiCallResult<T>> {
+  const geminiClients = getGeminiClients();
+  if (geminiClients.length === 0) {
+    return { data: null, reason: 'UNKNOWN' };
+  }
   const pipelineStart = Date.now();
   const primaryClient = geminiClients[0];
 
@@ -458,12 +457,73 @@ function buildFriendlyErrorResponse(reason: GeminiFailureReason) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (getGeminiClients().length === 0) {
+      return NextResponse.json(
+        {
+          error: 'Hệ thống chưa được cấu hình khóa kết nối đọc đề. Vui lòng liên hệ quản trị viên.',
+          errorCode: 'MISSING_KEY',
+          retryable: false,
+        },
+        { status: 500 }
+      );
+    }
+
     const formData = await req.formData();
+    const mode = ((formData.get('mode') as string) || 'full').trim();
     const examFile = formData.get('file') as File | null;
     const answerFile = formData.get('answerFile') as File | null;
     const chosenCode = ((formData.get('paperCode') as string)?.toUpperCase() as PaperCode) || 'CA1';
     const customTitle = (formData.get('examTitle') as string) || '';
     const durationMinutes = parseInt((formData.get('durationMinutes') as string) || '150', 10);
+
+    // Chế độ chỉ đọc file PDF Đáp án (dùng để ghép bổ sung ở Bước 3)
+    if (mode === 'answer_only') {
+      if (!answerFile || answerFile.size === 0) {
+        return NextResponse.json(
+          {
+            error: 'Tệp PDF đáp án bị rỗng hoặc chưa được tải lên. Vui lòng chọn tệp PDF hợp lệ.',
+            errorCode: 'INVALID_PDF',
+            retryable: false,
+          },
+          { status: 400 }
+        );
+      }
+
+      const answerRes = await callGeminiPdf<ExtractedAnswerKey>(
+        answerFile,
+        `${ANSWER_KEY_PROMPT}\nMã đề tương ứng: ${chosenCode}.`,
+        ANSWER_KEY_RESPONSE_SCHEMA,
+        answerFile.name || `answer_${chosenCode}.pdf`
+      );
+
+      if (!answerRes.data) {
+        const errPayload = buildFriendlyErrorResponse(answerRes.reason);
+        return NextResponse.json(
+          {
+            error: errPayload.error,
+            errorCode: errPayload.errorCode,
+            retryable: errPayload.retryable,
+          },
+          { status: errPayload.status }
+        );
+      }
+
+      const normalizedAnswers = (answerRes.data.answers || []).map((a) => {
+        const opt = String(a.correctOption || '').trim().toUpperCase().charAt(0);
+        return {
+          ...a,
+          correctOption: (['A', 'B', 'C', 'D'].includes(opt) ? opt : '') as typeof a.correctOption,
+        };
+      });
+
+      return NextResponse.json({
+        success: true,
+        paperCode: chosenCode,
+        answers: normalizedAnswers,
+        essayRubric: answerRes.data.essayRubric || '',
+        warnings: answerRes.data.warnings || [],
+      });
+    }
 
     if (!examFile || examFile.size === 0) {
       return NextResponse.json(
@@ -583,10 +643,48 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // Lưu riêng hướng dẫn chấm tự luận vào rubric để KHÔNG lộ trong đề thi khi đang làm bài
       if (extractedKey.essayRubric) {
-        extractedExam.essay.prompt += `\n\n**[Hướng dẫn chấm tự luận]:**\n${extractedKey.essayRubric}`;
+        extractedExam.essay.rubric = extractedKey.essayRubric;
       }
     }
+
+    // Chuẩn hóa danh sách câu hỏi và nhóm ngữ liệu trước khi kiểm duyệt
+    extractedExam.groups = Array.isArray(extractedExam.groups) ? extractedExam.groups : [];
+    const validGroupIds = new Set(extractedExam.groups.map((g) => g.id));
+    extractedExam.questions = (extractedExam.questions || [])
+      .slice()
+      .sort((a, b) => a.number - b.number)
+      .map((q) => {
+        let groupId = q.groupId && validGroupIds.has(q.groupId) ? q.groupId : '';
+        if (!groupId) {
+          const matchedGroup = extractedExam.groups.find(
+            (g) => q.number >= g.fromNumber && q.number <= g.toNumber
+          );
+          if (matchedGroup) groupId = matchedGroup.id;
+        }
+
+        let blankCount = q.blankCount || 0;
+        if (q.type === 'short_blanks' && blankCount < 1) {
+          blankCount = Math.max(1, q.blankPool?.length || 2);
+        }
+
+        let options = q.options || [];
+        if (q.type === 'mcq') {
+          const byKey = new Map(options.map((o) => [String(o.key).toUpperCase(), o.text || '']));
+          options = (['A', 'B', 'C', 'D'] as const).map((k) => ({
+            key: k,
+            text: byKey.get(k) || '',
+          }));
+        }
+
+        return {
+          ...q,
+          groupId,
+          blankCount,
+          options,
+        };
+      });
 
     // 5. Kiểm tra tính hợp lệ
     const validationErrors = validateExtraction(extractedExam);

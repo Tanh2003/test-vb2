@@ -62,6 +62,7 @@ export interface ExtractedEssay {
   citation: string;                  // nguồn trích dẫn, "" nếu không có
   minWords: number;                  // 500; 0 nếu không nêu
   maxPoints: number;                 // 30
+  rubric?: RichText;                 // hướng dẫn chấm / dàn ý
 }
 
 export interface ExtractedGroup {

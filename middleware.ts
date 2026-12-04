@@ -8,7 +8,7 @@ export function middleware(request: NextRequest) {
   // Nếu người dùng chưa có session mà cố truy cập các trang yêu cầu đăng nhập như /profile
   if (!session && pathname.startsWith('/profile')) {
     const loginUrl = new URL('/login', request.url);
-    loginUrl.searchParams.set('callbackUrl', pathname);
+    loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
   }
 

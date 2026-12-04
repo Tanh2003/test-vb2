@@ -40,6 +40,16 @@ interface CandidateInfo {
   sbd?: string;
   username?: string;
   fullName?: string;
+  role?: string;
+}
+
+function checkIsAdmin(cand: CandidateInfo | null): boolean {
+  if (!cand) return false;
+  return Boolean(
+    cand.role === 'admin' ||
+      cand.username?.toLowerCase() === 'admin' ||
+      cand.sbd?.toUpperCase() === 'ADMIN'
+  );
 }
 
 function UploadContent() {
@@ -47,6 +57,7 @@ function UploadContent() {
   const searchParams = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const answerFileInputRef = useRef<HTMLInputElement>(null);
+  const supplementAnswerInputRef = useRef<HTMLInputElement>(null);
 
   const queryCa = (searchParams.get('ca')?.toUpperCase() as PaperCode) || '';
   const initialCa = ['CA1', 'CA2', 'CA3', 'CA4'].includes(queryCa) ? queryCa : null;
@@ -86,6 +97,8 @@ function UploadContent() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [adClickCount, setAdClickCount] = useState(0);
   const [showGateWarning, setShowGateWarning] = useState(false);
+  const [isParsingAnswerOnly, setIsParsingAnswerOnly] = useState(false);
+  const [answerMergeNotice, setAnswerMergeNotice] = useState<string | null>(null);
 
   const isUploadUnlocked = adClickCount >= REQUIRED_UPLOAD_AD_CLICKS;
 
@@ -113,12 +126,18 @@ function UploadContent() {
     return false;
   };
 
+  const isAdmin = checkIsAdmin(candidate);
+
   // Load candidate info from localStorage - Yêu cầu đăng nhập mới được upload
   useEffect(() => {
     try {
       const stored = localStorage.getItem('candidate_info');
       if (stored) {
-        setCandidate(JSON.parse(stored));
+        const parsedCand = JSON.parse(stored) as CandidateInfo;
+        setCandidate(parsedCand);
+        if (!checkIsAdmin(parsedCand)) {
+          setIsPublic(false);
+        }
         setIsCheckingAuth(false);
       } else {
         const dest = typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/import';
@@ -298,7 +317,8 @@ function UploadContent() {
       };
 
       setParsedData(examPayload);
-      setSavedExamId(null); // Chưa lưu vào Firebase ngay, chờ người dùng duyệt và điền đáp án
+      setSavedExamId(null); // Chưa lưu ngay, chờ người dùng duyệt và điền đáp án
+      setAnswerMergeNotice(null);
       // Reset lượt bấm quảng cáo về 0 sau mỗi lần bóc tách PDF thành công:
       // Muốn upload file PDF tiếp theo phải bấm xem quảng cáo 2 lần nữa
       setAdClickCount(0);
@@ -318,6 +338,88 @@ function UploadContent() {
     } finally {
       setIsParsing(false);
       setParsingStep('');
+    }
+  };
+
+  // Đọc bổ sung file PDF Đáp án ở Bước 3 và tự động ghép vào đề đang xem trước
+  const handleSupplementAnswerFile = async (file: File) => {
+    if (!parsedData) return;
+    if (!file.type.includes('pdf') && !file.name.toLowerCase().endsWith('.pdf')) {
+      setAnswerMergeNotice('Vui lòng chọn tệp đáp án định dạng .pdf.');
+      return;
+    }
+
+    setIsParsingAnswerOnly(true);
+    setAnswerMergeNotice(null);
+    setErrorMessage(null);
+
+    try {
+      const effectiveCa = (selectedCa || (parsedData.paperCode as PaperCode) || 'CA1') as PaperCode;
+      const fd = new FormData();
+      fd.append('mode', 'answer_only');
+      fd.append('answerFile', file);
+      fd.append('paperCode', effectiveCa);
+
+      const res = await fetch('/api/admin/import-pdf', {
+        method: 'POST',
+        body: fd,
+      });
+      const body = await res.json().catch(() => ({}));
+
+      if (!res.ok || !body?.success) {
+        setAnswerMergeNotice(
+          body?.error || 'Hệ thống đang tạm quá tải khi đọc tệp đáp án. Vui lòng thử lại sau ít giây.'
+        );
+        return;
+      }
+
+      const extractedList: Array<{
+        number: number;
+        correctOption?: string;
+        rawAnswer?: string;
+        explanation?: string;
+      }> = body.answers || [];
+
+      const ansMap = new Map(extractedList.map((a) => [a.number, a]));
+      let mergedCount = 0;
+
+      const updatedQuestions = (parsedData.questions || []).map((q) => {
+        const keyItem = ansMap.get(q.number);
+        if (!keyItem) return q;
+
+        const next = { ...q };
+        if (q.type === 'mcq' && keyItem.correctOption) {
+          next.correctAnswer = keyItem.correctOption;
+          mergedCount++;
+        } else if (keyItem.rawAnswer) {
+          next.correctAnswer = keyItem.rawAnswer;
+          mergedCount++;
+        }
+        if (keyItem.explanation) {
+          next.explanation = keyItem.explanation;
+        }
+        return next;
+      });
+
+      const updatedEssay = {
+        ...parsedData.essay,
+        ...(body.essayRubric ? { rubric: body.essayRubric } : {}),
+      };
+
+      setParsedData({
+        ...parsedData,
+        essay: updatedEssay,
+        questions: updatedQuestions,
+      });
+      setAnswerFile(file);
+      setIsDirty(true);
+      setAnswerMergeNotice(
+        `Đã đọc xong tệp "${file.name}" và ghép tự động ${mergedCount} đáp án${body.essayRubric ? ' + hướng dẫn chấm tự luận' : ''} vào đề!`
+      );
+    } catch {
+      setAnswerMergeNotice('Kết nối tới máy chủ tạm thời gián đoạn. Vui lòng thử lại.');
+    } finally {
+      setIsParsingAnswerOnly(false);
     }
   };
 
@@ -342,7 +444,7 @@ function UploadContent() {
 
     setIsSaving(true);
     setErrorMessage(null);
-    setSavingStep('Đang cập nhật nội dung chỉnh sửa vào CSDL (không upload lại file PDF)...');
+    setSavingStep('Đang cập nhật nội dung chỉnh sửa lên hệ thống...');
     try {
       const currentUserId = candidate?.uid || candidate?.id || candidate?.sbd || candidate?.email || '';
       const currentUserName = candidate?.fullName || candidate?.username || candidate?.sbd || '';
@@ -407,7 +509,7 @@ function UploadContent() {
       });
 
       if (!res.ok) {
-        throw new Error(`Lỗi cập nhật CSDL Firebase (Status ${res.status})`);
+        throw new Error(`Không thể cập nhật đề thi (Mã lỗi ${res.status})`);
       }
 
       setParsedData(payload);
@@ -568,7 +670,7 @@ function UploadContent() {
       });
 
       if (!res.ok) {
-        throw new Error(`Lỗi lưu vào CSDL Firebase (Status ${res.status})`);
+        throw new Error(`Không thể lưu đề thi lên hệ thống (Mã lỗi ${res.status})`);
       }
 
       setUploadedB2Files({
@@ -660,7 +762,7 @@ function UploadContent() {
             </span>
           </div>
           <span className="shrink-0 text-xs font-bold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full">
-            2/2 lượt miễn phí
+            Chuẩn hóa Toán &amp; Bảng biểu
           </span>
         </div>
 
@@ -1010,23 +1112,25 @@ function UploadContent() {
               </div>
 
               {/* Tùy chọn quyền Admin: Công khai đề thi cho mọi người */}
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-                <div>
-                  <label htmlFor="isPublicCheck" className="text-xs font-bold text-slate-800 block cursor-pointer">
-                    Đề thi công khai 
-                  </label>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Tích chọn nếu bạn muốn mở đề miễn phí cho toàn bộ mọi người. Nếu không chọn, đề thi được lưu riêng tư và chỉ tài khoản của bạn mới xem được.
-                  </p>
+              {isAdmin && (
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <label htmlFor="isPublicCheck" className="text-xs font-bold text-slate-800 block cursor-pointer">
+                      Đề thi công khai
+                    </label>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Tích chọn nếu bạn muốn mở đề miễn phí cho toàn bộ mọi người. Nếu không chọn, đề thi được lưu riêng tư và chỉ tài khoản của bạn mới xem được.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    id="isPublicCheck"
+                    checked={isPublic}
+                    onChange={(e) => setIsPublic(e.target.checked)}
+                    className="w-5 h-5 text-emerald-700 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer ml-3 shrink-0"
+                  />
                 </div>
-                <input
-                  type="checkbox"
-                  id="isPublicCheck"
-                  checked={isPublic}
-                  onChange={(e) => setIsPublic(e.target.checked)}
-                  className="w-5 h-5 text-emerald-700 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer ml-3 shrink-0"
-                />
-              </div>
+              )}
             </div>
           </div>
 
@@ -1062,8 +1166,8 @@ function UploadContent() {
                 </div>
                 <div className="flex items-center justify-between">
                   <span>Quyền hiển thị:</span>
-                  <span className={`font-bold px-2 py-0.5 rounded text-[11px] ${isPublic ? 'bg-blue-100 text-blue-900' : 'bg-amber-100 text-amber-900'}`}>
-                    {isPublic ? 'Công khai (mọi người)' : 'Riêng tư (Chỉ bạn)'}
+                  <span className={`font-bold px-2 py-0.5 rounded text-[11px] ${isAdmin && isPublic ? 'bg-blue-100 text-blue-900' : 'bg-amber-100 text-amber-900'}`}>
+                    {isAdmin && isPublic ? 'Công khai (mọi người)' : 'Riêng tư (Chỉ bạn)'}
                   </span>
                 </div>
               </div>
@@ -1174,6 +1278,38 @@ function UploadContent() {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
+                <input
+                  ref={supplementAnswerInputRef}
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      handleSupplementAnswerFile(file);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => supplementAnswerInputRef.current?.click()}
+                  disabled={isParsingAnswerOnly || isSaving}
+                  className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 transition cursor-pointer disabled:opacity-50 flex items-center gap-2"
+                >
+                  {isParsingAnswerOnly ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
+                      <span>Đang đọc file đáp án...</span>
+                    </>
+                  ) : (
+                    <>
+                      <FileCheck className="w-4 h-4 text-blue-700" />
+                      <span>Đọc bổ sung PDF Đáp án</span>
+                    </>
+                  )}
+                </button>
+
                 {savedExamId ? (
                   <button
                     type="button"
@@ -1248,21 +1384,54 @@ function UploadContent() {
               </div>
             )}
 
+            {/* Thông báo ghép bổ sung PDF đáp án */}
+            {answerMergeNotice && (
+              <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-2xl text-blue-950 text-xs sm:text-sm flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span className="font-medium">{answerMergeNotice}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAnswerMergeNotice(null)}
+                  className="text-blue-700 hover:text-blue-950 p-1 cursor-pointer"
+                  aria-label="Đóng thông báo"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             {/* Thông báo tình trạng đáp án trước khi lưu */}
             {!savedExamId && !isSaving && missingAnswersCount > 0 && (
-              <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl text-amber-900 text-sm flex items-start gap-3 shadow-xs">
-                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <span className="font-bold text-amber-950 block">
-                    Yêu cầu hoàn tất đáp án: Còn {missingAnswersCount} câu hỏi chưa có đáp án đúng!
-                  </span>
-                  <p className="text-xs text-amber-800 leading-relaxed">
-                    {answerFile
-                      ? `File đáp án bóc tách chưa nhận diện đủ toàn bộ các câu trong đề.`
-                      : `Bạn không tải lên file đáp án kèm theo file đề thi.`}
-                    {' '}Theo quy định, bạn phải điền đáp án cho tất cả {parsedData.questions?.length || 50} câu hỏi tại <strong>Bảng Đáp Án Đề Thi</strong> bên dưới để hoàn tất lưu đề thi.
-                  </p>
+              <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl text-amber-900 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <span className="font-bold text-amber-950 block">
+                      Yêu cầu hoàn tất đáp án: Còn {missingAnswersCount} câu hỏi chưa có đáp án đúng!
+                    </span>
+                    <p className="text-xs text-amber-800 leading-relaxed">
+                      {answerFile
+                        ? `File đáp án bóc tách chưa nhận diện đủ toàn bộ các câu trong đề.`
+                        : `Bạn chưa đính kèm file PDF đáp án.`}
+                      {' '}Bạn có thể bấm <strong>Đọc bổ sung PDF Đáp án</strong> hoặc dán/chọn nhanh ở <strong>Bảng Đáp Án Đề Thi</strong> bên dưới để hoàn tất lưu đề thi.
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => supplementAnswerInputRef.current?.click()}
+                  disabled={isParsingAnswerOnly}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
+                >
+                  {isParsingAnswerOnly ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileCheck className="w-3.5 h-3.5" />
+                  )}
+                  <span>Tải PDF Đáp án ngay</span>
+                </button>
               </div>
             )}
 
@@ -1301,7 +1470,10 @@ function UploadContent() {
                         <strong className="text-emerald-950">
                           {candidate?.fullName || candidate?.username || (candidate?.sbd && candidate.sbd.length <= 15 ? `SBD ${candidate.sbd}` : '') || candidate?.email || 'Tài khoản của bạn'}
                         </strong>
-                        {' '}&bull; Quyền truy cập: <strong>Riêng tư (Chỉ bạn xem được)</strong>
+                        {' '}&bull; Quyền truy cập:{' '}
+                        <strong>
+                          {isAdmin && isPublic ? 'Công khai (Mọi thí sinh)' : 'Riêng tư (Chỉ bạn xem được)'}
+                        </strong>
                       </span>
                     </div>
                   </div>

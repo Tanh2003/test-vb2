@@ -19,6 +19,8 @@ import {
   X,
   Sparkles,
   Loader2,
+  ArrowRight,
+  Bookmark,
 } from 'lucide-react';
 import MathText from '@/components/common/MathText';
 import {
@@ -41,16 +43,97 @@ function formatTime(s: number) {
     .padStart(2, '0')}`;
 }
 
+/**
+ * Tách phần hướng dẫn chấm tự luận nếu dữ liệu cũ từng gộp chung vào đề bài.
+ */
+function splitEssayPromptAndRubric(rawPrompt: string, explicitRubric?: string) {
+  const marker = '**[Hướng dẫn chấm tự luận]:**';
+  const idx = rawPrompt.indexOf(marker);
+  if (idx === -1) {
+    return {
+      prompt: rawPrompt.trim(),
+      rubric: (explicitRubric || '').trim(),
+    };
+  }
+  const cleanPrompt = rawPrompt.slice(0, idx).trim();
+  const legacyRubric = rawPrompt.slice(idx + marker.length).trim();
+  return {
+    prompt: cleanPrompt,
+    rubric: (explicitRubric || legacyRubric).trim(),
+  };
+}
+
+/**
+ * Chuyển chuỗi số người dùng/đáp án sang số thực: hỗ trợ dấu phẩy tiếng Việt,
+ * phân số (a/b), phần trăm hoặc có kèm đơn vị phía sau (vd: "122,5 kJ").
+ */
+function parseFlexibleNumber(raw: string): number | null {
+  const cleaned = raw
+    .trim()
+    .replace(/,/g, '.')
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return null;
+
+  // Thử tách phần số học ở đầu chuỗi (bỏ đơn vị chữ phía sau nếu có)
+  const fracMatch = cleaned.match(/^([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)(?:\s*[a-zA-ZÀ-ỹ°%²³]+)?$/);
+  if (fracMatch) {
+    const num = Number(fracMatch[1]);
+    const den = Number(fracMatch[2]);
+    if (!Number.isNaN(num) && !Number.isNaN(den) && den !== 0) {
+      return num / den;
+    }
+  }
+
+  const numMatch = cleaned.match(/^([+-]?\d+(?:\.\d+)?)(?:\s*[a-zA-ZÀ-ỹ°%²³]+)?$/);
+  if (numMatch) {
+    const val = Number(numMatch[1]);
+    if (!Number.isNaN(val)) return val;
+  }
+
+  return null;
+}
+
+/**
+ * Chấm điểm câu trả lời ngắn dạng số (hỗ trợ phân số, số thập phân, nhiều giá trị cách nhau bởi `;`).
+ */
+function evaluateShortNumeric(userAns: string, correctAns: string): boolean {
+  const uParts = userAns.split(';').map((s) => s.trim()).filter(Boolean);
+  const cParts = correctAns.split(';').map((s) => s.trim()).filter(Boolean);
+  if (uParts.length === 0 || cParts.length === 0) return false;
+
+  const numbersMatch = (uRaw: string, cRaw: string): boolean => {
+    const uNum = parseFlexibleNumber(uRaw);
+    const cNum = parseFlexibleNumber(cRaw);
+    if (uNum !== null && cNum !== null) {
+      const tol = Math.max(0.015, Math.abs(cNum) * 0.002);
+      return Math.abs(uNum - cNum) <= tol;
+    }
+    return uRaw.replace(/\s+/g, '').toLowerCase() === cRaw.replace(/\s+/g, '').toLowerCase();
+  };
+
+  if (uParts.length === 1 && cParts.length > 1) {
+    return cParts.some((c) => numbersMatch(uParts[0], c));
+  }
+
+  if (uParts.length === cParts.length) {
+    return uParts.every((u, idx) => numbersMatch(u, cParts[idx]));
+  }
+
+  return numbersMatch(userAns, correctAns);
+}
+
 function ExamContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const examId = searchParams.get('id');
   const caParam = (searchParams.get('ca')?.toUpperCase() as PaperCode) || 'CA1';
+  const attemptParam = searchParams.get('attempt') || '';
 
   const [paperCode, setPaperCode] = useState<PaperCode>(caParam);
   const [examTitle, setExamTitle] = useState<string>('');
   const [durationMinutes, setDurationMinutes] = useState<number>(150);
   const [essayPrompt, setEssayPrompt] = useState<string>('');
+  const [essayRubric, setEssayRubric] = useState<string>('');
   const [groups, setGroups] = useState<ExtractedGroup[]>([]);
   const [questions, setQuestions] = useState<ExtractedQuestion[]>([]);
 
@@ -63,7 +146,9 @@ function ExamContent() {
   const [essayText, setEssayText] = useState('');
   const [mcAnswers, setMcAnswers] = useState<Record<string, string>>({});
   const [shortAnswers, setShortAnswers] = useState<Record<string, string>>({});
+  const [flaggedQuestions, setFlaggedQuestions] = useState<Record<string, boolean>>({});
   const [activeQuestion, setActiveQuestion] = useState<string | null>(null);
+  const [restoredDraftBanner, setRestoredDraftBanner] = useState(false);
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingExam, setIsLoadingExam] = useState(true);
@@ -76,50 +161,107 @@ function ExamContent() {
   const questionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const hasSubmittedRef = useRef(false);
   const initialDurationRef = useRef(9000);
+  const deadlineRef = useRef<number>(0);
+  const activeDraftKeyRef = useRef<string>('');
 
   const initExam = useCallback(
-    (data: {
-      paperCode?: string;
-      examCode?: string;
-      title?: string;
-      examTitle?: string;
-      essay?: { prompt?: string; question?: string };
-      groups?: ExtractedGroup[];
-      questions?: ExtractedQuestion[];
-      durationMinutes?: number;
-    }) => {
+    (
+      data: {
+        paperCode?: string;
+        examCode?: string;
+        title?: string;
+        examTitle?: string;
+        essay?: { prompt?: string; question?: string; rubric?: string };
+        groups?: ExtractedGroup[];
+        questions?: ExtractedQuestion[];
+        durationMinutes?: number;
+        duration?: number;
+      },
+      resolvedUserId = ''
+    ) => {
       const code = (data.paperCode || data.examCode || caParam || 'CA1').toUpperCase() as PaperCode;
       setPaperCode(code);
       const meta = PAPER_META[code] || PAPER_META.CA1;
       setExamTitle(data.examTitle || data.title || `${code} • ${meta.subject}`);
-      setEssayPrompt(data.essay?.prompt || data.essay?.question || '');
+
+      const { prompt: cleanPrompt, rubric: cleanRubric } = splitEssayPromptAndRubric(
+        data.essay?.prompt || data.essay?.question || '',
+        data.essay?.rubric
+      );
+      setEssayPrompt(cleanPrompt);
+      setEssayRubric(cleanRubric);
       setGroups(data.groups || []);
       setQuestions(data.questions || []);
 
-      const dur = data.durationMinutes || 150;
+      const dur = data.durationMinutes || data.duration || 150;
       setDurationMinutes(dur);
       const totalSec = dur * 60;
-      setTimeLeft(totalSec);
       initialDurationRef.current = totalSec;
 
-      // Reset triệt để trạng thái bài làm & nộp bài cũ (tránh kẹt khi Next.js giữ <Activity> cache)
+      const draftKey = `exam_draft_${examId || code}_${resolvedUserId || 'guest'}`;
+      activeDraftKeyRef.current = draftKey;
+
+      // Reset triệt để trạng thái nộp bài
       hasSubmittedRef.current = false;
       setIsSubmitting(false);
       setShowSubmitModal(false);
       setShowMobilePalette(false);
       setLoadError(null);
-      setEssayText('');
-      setMcAnswers({});
-      setShortAnswers({});
-      setActiveTab('essay');
       setActiveQuestion(null);
+
+      // Kiểm tra khôi phục bản nháp nếu KHÔNG phải bấm làm lại từ đầu (attemptParam)
+      let restored = false;
+      if (attemptParam) {
+        try {
+          localStorage.removeItem(draftKey);
+          localStorage.removeItem(`exam_draft_${examId || code}_guest`);
+        } catch {}
+      } else {
+        try {
+          const rawDraft =
+            localStorage.getItem(draftKey) ||
+            localStorage.getItem(`exam_draft_${examId || code}_guest`);
+          if (rawDraft) {
+            const draft = JSON.parse(rawDraft);
+            const hasSavedWork =
+              Boolean(draft.essayText) ||
+              Object.keys(draft.mcAnswers || {}).length > 0 ||
+              Object.keys(draft.shortAnswers || {}).length > 0 ||
+              Object.keys(draft.flaggedQuestions || {}).length > 0;
+            if (hasSavedWork && typeof draft.deadlineAt === 'number' && draft.deadlineAt > Date.now() + 5000) {
+              setEssayText(draft.essayText || '');
+              setMcAnswers(draft.mcAnswers || {});
+              setShortAnswers(draft.shortAnswers || {});
+              setFlaggedQuestions(draft.flaggedQuestions || {});
+              setActiveTab(draft.activeTab === 'mc' ? 'mc' : 'essay');
+              deadlineRef.current = draft.deadlineAt;
+              setTimeLeft(Math.max(1, Math.ceil((draft.deadlineAt - Date.now()) / 1000)));
+              setRestoredDraftBanner(true);
+              restored = true;
+            } else {
+              localStorage.removeItem(draftKey);
+            }
+          }
+        } catch {}
+      }
+
+      if (!restored) {
+        setEssayText('');
+        setMcAnswers({});
+        setShortAnswers({});
+        setFlaggedQuestions({});
+        setActiveTab('essay');
+        setRestoredDraftBanner(false);
+        deadlineRef.current = Date.now() + totalSec * 1000;
+        setTimeLeft(totalSec);
+      }
 
       setIsLoadingExam(false);
     },
-    [caParam],
+    [caParam, examId, attemptParam],
   );
 
-  // 1. Tải đề thi từ CSDL Firebase hoặc localStorage
+  // 1. Tải đề thi từ hệ thống hoặc bộ nhớ cục bộ
   useEffect(() => {
     let ignore = false;
 
@@ -131,6 +273,17 @@ function ExamContent() {
       setLoadError(null);
       setIsLoadingExam(true);
 
+      let currentUserId = '';
+      let currentUserEmail = '';
+      try {
+        const cand = localStorage.getItem('candidate_info');
+        if (cand) {
+          const c = JSON.parse(cand);
+          currentUserId = c.uid || c.id || c.sbd || c.email || '';
+          currentUserEmail = c.email || '';
+        }
+      } catch {}
+
       // Thử load từ localStorage theo examId
       if (examId) {
         try {
@@ -138,7 +291,7 @@ function ExamContent() {
           if (stored) {
             const parsed = JSON.parse(stored);
             if (!ignore) {
-              initExam(parsed);
+              initExam(parsed, currentUserId);
               return;
             }
           }
@@ -146,25 +299,17 @@ function ExamContent() {
           console.error(e);
         }
 
-        // Tải từ API Firebase bảo mật theo ID và tài khoản
+        // Tải từ API bảo mật theo ID và tài khoản
         try {
-          let currentUserId = '';
-          try {
-            const cand = localStorage.getItem('candidate_info');
-            if (cand) {
-              const c = JSON.parse(cand);
-              currentUserId = c.uid || c.id || c.sbd || c.email || '';
-            }
-          } catch {}
+          const params = new URLSearchParams({ id: examId });
+          if (currentUserId) params.set('userId', currentUserId);
+          if (currentUserEmail) params.set('email', currentUserEmail);
 
-          const url = `/api/exams?id=${encodeURIComponent(examId)}${
-            currentUserId ? `&userId=${encodeURIComponent(currentUserId)}` : ''
-          }`;
-          const res = await fetch(url);
+          const res = await fetch(`/api/exams?${params.toString()}`, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
             if (!ignore && data && !data.error) {
-              initExam(data);
+              initExam(data, currentUserId);
               return;
             }
           } else {
@@ -188,7 +333,7 @@ function ExamContent() {
         if (storedCa) {
           const parsed = JSON.parse(storedCa);
           if (!ignore) {
-            initExam(parsed);
+            initExam(parsed, currentUserId);
             return;
           }
         }
@@ -300,15 +445,7 @@ function ExamContent() {
         if (q.type === 'mcq') {
           isCorrect = userAns === correctAns.toUpperCase();
         } else if (q.type === 'short_numeric') {
-          const normUser = userAns.replace(/\s+/g, '').replace(',', '.');
-          const normCorrect = correctAns.replace(/\s+/g, '').replace(',', '.');
-          const numUser = parseFloat(normUser);
-          const numCorrect = parseFloat(normCorrect);
-          if (!isNaN(numUser) && !isNaN(numCorrect)) {
-            isCorrect = Math.abs(numUser - numCorrect) < 0.001;
-          } else {
-            isCorrect = normUser.toLowerCase() === normCorrect.toLowerCase();
-          }
+          isCorrect = evaluateShortNumeric(userAns, correctAns);
         } else if (q.type === 'short_blanks') {
           // Chuẩn hóa định dạng "1-2" hoặc "1 - 2"
           const normUser = userAns.replace(/[\s\-_,]+/g, '-').toLowerCase();
@@ -332,9 +469,15 @@ function ExamContent() {
         incorrectCount++;
       }
 
+      const matchedGroup = q.groupId
+        ? groups.find((g) => g.id === q.groupId)
+        : groups.find((g) => q.number >= g.fromNumber && q.number <= g.toNumber);
+
       details.push({
         questionNumber: q.number,
         type: q.type,
+        groupId: matchedGroup?.id || q.groupId || '',
+        groupContent: matchedGroup?.content || '',
         stem: q.stem,
         options: q.options || [],
         userAnswer: userAns,
@@ -385,9 +528,19 @@ function ExamContent() {
       essayWordCount: wordCount,
       essayFeedback,
       essayText,
+      essayPrompt: essayPrompt || '',
+      essayRubric: essayRubric || '',
       details,
       savedToFirebase: true,
     } as any;
+
+    // Xoá bản nháp sau khi đã chốt nộp bài
+    try {
+      if (activeDraftKeyRef.current) {
+        localStorage.removeItem(activeDraftKeyRef.current);
+      }
+      localStorage.removeItem(`exam_draft_${examId || paperCode}_guest`);
+    } catch {}
 
     // 1. Lưu an toàn vào trình duyệt (localStorage)
     try {
@@ -428,7 +581,10 @@ function ExamContent() {
   }, [
     paperCode,
     essayText,
+    essayPrompt,
+    essayRubric,
     questions,
+    groups,
     mcAnswers,
     shortAnswers,
     examId,
@@ -450,19 +606,54 @@ function ExamContent() {
     };
   }, []);
 
-  // 4. Bộ đếm ngược thời gian & Tự động nộp bài khi hết giờ
+  // Tự động lưu nháp bài thi vào trình duyệt theo thời gian thực
+  useEffect(() => {
+    if (isLoadingExam || isSubmitting || hasSubmittedRef.current || questions.length === 0) return;
+    const key = activeDraftKeyRef.current;
+    if (!key) return;
+    const hasProgress =
+      essayText.length > 0 ||
+      Object.keys(mcAnswers).length > 0 ||
+      Object.keys(shortAnswers).length > 0 ||
+      Object.keys(flaggedQuestions).length > 0;
+    if (!hasProgress) return;
+
+    try {
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          essayText,
+          mcAnswers,
+          shortAnswers,
+          flaggedQuestions,
+          activeTab,
+          deadlineAt: deadlineRef.current,
+          updatedAt: Date.now(),
+        })
+      );
+    } catch {}
+  }, [essayText, mcAnswers, shortAnswers, flaggedQuestions, activeTab, isLoadingExam, isSubmitting, questions.length]);
+
+  // 4. Bộ đếm ngược theo đồng hồ thực tế (không trôi giờ khi chuyển tab / tắt màn hình)
   useEffect(() => {
     if (isLoadingExam || isSubmitting) return;
-    const timer = setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          clearInterval(timer);
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
+    const syncClock = () => {
+      if (!deadlineRef.current) return;
+      const remaining = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+      setTimeLeft(remaining);
+    };
+    syncClock();
+    const timer = setInterval(syncClock, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncClock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [isLoadingExam, isSubmitting]);
 
   useEffect(() => {
@@ -485,6 +676,44 @@ function ExamContent() {
 
   const answeredCount = questions.filter((q) => isAnswered(q.number)).length;
   const unansweredCount = questions.length - answeredCount;
+  const flaggedCount = Object.values(flaggedQuestions).filter(Boolean).length;
+
+  // Cảnh báo nếu người dùng vô tình đóng tab khi đang làm dở bài
+  useEffect(() => {
+    if (isLoadingExam || isSubmitting || hasSubmittedRef.current) return;
+    if (answeredCount === 0 && wordCount === 0) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isLoadingExam, isSubmitting, answeredCount, wordCount]);
+
+  const toggleFlagQuestion = (num: number) => {
+    const key = String(num);
+    setFlaggedQuestions((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
+
+  const handleResetDraft = () => {
+    if (!confirm('Bạn muốn xoá bài làm hiện tại và làm lại đề từ đầu?')) return;
+    try {
+      if (activeDraftKeyRef.current) localStorage.removeItem(activeDraftKeyRef.current);
+      localStorage.removeItem(`exam_draft_${examId || paperCode}_guest`);
+    } catch {}
+    setEssayText('');
+    setMcAnswers({});
+    setShortAnswers({});
+    setFlaggedQuestions({});
+    setActiveTab('essay');
+    setActiveQuestion(null);
+    setRestoredDraftBanner(false);
+    deadlineRef.current = Date.now() + initialDurationRef.current * 1000;
+    setTimeLeft(initialDurationRef.current);
+  };
 
   const scrollToQuestion = (num: number) => {
     const key = String(num);
@@ -540,7 +769,7 @@ function ExamContent() {
     return (
       <div className="min-h-screen bg-[#f7f8f7] flex items-center justify-center p-4 text-sm font-semibold text-slate-600">
         <Clock className="w-5 h-5 animate-spin mr-2 text-emerald-700" />
-        <span>Đang nạp dữ liệu đề thi từ CSDL...</span>
+        <span>Đang chuẩn bị đề thi...</span>
       </div>
     );
   }
@@ -593,6 +822,36 @@ function ExamContent() {
       <div className="max-w-[1440px] w-full mx-auto grid grid-cols-12 gap-5 px-3 sm:px-6 py-4 sm:py-6 pb-20 lg:pb-6 flex-1">
         {/* ===== CỘT TRÁI (9 cột) ===== */}
         <main className="col-span-12 lg:col-span-9 space-y-5 min-w-0">
+          {/* Thông báo đã tự động khôi phục bản nháp bài làm dở */}
+          {restoredDraftBanner && (
+            <div className="p-3.5 sm:p-4 bg-emerald-50 border border-emerald-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs sm:text-sm text-emerald-950 shadow-2xs">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span className="font-medium">
+                  Đã tự động khôi phục bài thi đang làm dở của bạn (tự động lưu nháp liên tục).
+                </span>
+              </div>
+              <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetDraft}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-xs font-bold flex items-center gap-1 cursor-pointer transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Làm lại từ đầu</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRestoredDraftBanner(false)}
+                  className="p-1 text-emerald-700 hover:text-emerald-950 cursor-pointer"
+                  aria-label="Đóng thông báo"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Tabs chuyển đổi Phần I / Phần II */}
           <div className="grid grid-cols-2 sm:flex gap-2">
             <button
@@ -661,6 +920,20 @@ function ExamContent() {
                     {wordCount}/500 chữ {wordCount >= 500 ? '(Đã đạt tối thiểu)' : '(Chưa đủ 500 chữ)'}
                   </span>
                 </div>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('mc');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-5 py-2.5 rounded-2xl bg-[#0f2d22] hover:bg-[#184232] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm transition cursor-pointer active:scale-[0.98]"
+                >
+                  <span>Chuyển sang Phần II: Trắc nghiệm &amp; Trả lời ngắn</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
               </div>
             </div>
           )}
@@ -772,6 +1045,20 @@ function ExamContent() {
                             </button>
                           )}
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleFlagQuestion(q.number)}
+                          className={`px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 transition cursor-pointer shrink-0 ${
+                            flaggedQuestions[key]
+                              ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                              : 'bg-slate-50 text-slate-500 hover:bg-slate-100 border border-slate-200'
+                          }`}
+                          title="Đánh dấu câu hỏi để xem lại trước khi nộp bài"
+                        >
+                          <Bookmark className={`w-3.5 h-3.5 ${flaggedQuestions[key] ? 'fill-amber-500 text-amber-600' : ''}`} />
+                          <span className="hidden sm:inline">{flaggedQuestions[key] ? 'Đã đánh dấu' : 'Xem lại'}</span>
+                        </button>
                       </div>
 
                       {/* Nội dung câu hỏi */}
@@ -779,33 +1066,50 @@ function ExamContent() {
                         <MathText text={q.stem} />
                       </div>
 
-                      {/* Dạng 1: Trắc nghiệm 4 lựa chọn (MCQ) */}
+                      {/* Dạng 1: Trắc nghiệm 4 lựa chọn (MCQ - bấm lại để bỏ chọn) */}
                       {q.type === 'mcq' && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                          {(q.options || []).map((opt) => (
-                            <label
-                              key={opt.key}
-                              className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition select-none ${
-                                mcAnswers[key] === opt.key
-                                  ? 'bg-emerald-50/90 border-emerald-600 text-emerald-950 font-semibold ring-1 ring-emerald-500 shadow-xs'
-                                  : 'border-slate-200 bg-white hover:border-emerald-500 hover:bg-emerald-50/20 text-slate-800'
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name={`q_${key}`}
-                                checked={mcAnswers[key] === opt.key}
-                                onChange={() => setMcAnswers((p) => ({ ...p, [key]: opt.key }))}
-                                className="accent-emerald-700 w-4 h-4 mt-0.5 shrink-0 cursor-pointer"
-                              />
-                              <span className="font-black text-sm text-slate-500 mr-0.5 shrink-0">
-                                {opt.key}.
-                              </span>
-                              <div className="text-sm min-w-0 flex-1 break-words">
-                                <MathText text={opt.text} />
-                              </div>
-                            </label>
-                          ))}
+                          {(q.options || []).map((opt) => {
+                            const isChecked = mcAnswers[key] === opt.key;
+                            return (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                onClick={() =>
+                                  setMcAnswers((prev) => {
+                                    const next = { ...prev };
+                                    if (next[key] === opt.key) {
+                                      delete next[key];
+                                    } else {
+                                      next[key] = opt.key;
+                                    }
+                                    return next;
+                                  })
+                                }
+                                className={`text-left flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition select-none ${
+                                  isChecked
+                                    ? 'bg-emerald-50/90 border-emerald-600 text-emerald-950 font-semibold ring-1 ring-emerald-500 shadow-xs'
+                                    : 'border-slate-200 bg-white hover:border-emerald-500 hover:bg-emerald-50/20 text-slate-800'
+                                }`}
+                              >
+                                <span
+                                  className={`w-4 h-4 mt-0.5 shrink-0 rounded-full border flex items-center justify-center transition ${
+                                    isChecked
+                                      ? 'border-emerald-700 bg-emerald-700'
+                                      : 'border-slate-400 bg-white'
+                                  }`}
+                                >
+                                  {isChecked && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                </span>
+                                <span className="font-black text-sm text-slate-500 mr-0.5 shrink-0">
+                                  {opt.key}.
+                                </span>
+                                <div className="text-sm min-w-0 flex-1 break-words">
+                                  <MathText text={opt.text} />
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
 
@@ -872,6 +1176,35 @@ function ExamContent() {
                   </div>
                 );
               })}
+
+              {/* Thanh điều hướng cuối Phần II */}
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('essay');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Quay lại Phần I: Tự luận</span>
+                </button>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
+                    Đã làm {answeredCount}/{questions.length} câu
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleOpenSubmitModal}
+                    disabled={isSubmitting}
+                    className="px-5 py-2.5 rounded-xl bg-[#c1121f] hover:bg-[#a50f1a] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm cursor-pointer transition disabled:opacity-50"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>Kiểm tra &amp; Nộp bài</span>
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </main>
@@ -902,26 +1235,34 @@ function ExamContent() {
             </button>
 
             {/* Lưới câu hỏi */}
-            <div className="grid grid-cols-5 gap-1.5 max-h-[380px] overflow-y-auto pr-1">
+            <div className="grid grid-cols-5 gap-1.5 max-h-[380px] overflow-y-auto p-0.5">
               {questions.map((q) => {
                 const num = q.number;
                 const answered = isAnswered(num);
                 const isActive = activeQuestion === String(num);
+                const isFlagged = Boolean(flaggedQuestions[String(num)]);
 
                 return (
                   <button
                     key={num}
                     onClick={() => scrollToQuestion(num)}
-                    title={`Câu ${num}`}
-                    className={`w-full aspect-square rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center justify-center ${
+                    title={`Câu ${num}${isFlagged ? ' (Đánh dấu xem lại)' : ''}`}
+                    className={`relative w-full aspect-square rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center justify-center ${
                       isActive
                         ? 'bg-[#0f2d22] text-white ring-2 ring-emerald-400 shadow-xs'
+                        : isFlagged
+                        ? answered
+                          ? 'bg-emerald-100 text-emerald-900 border-2 border-amber-400'
+                          : 'bg-amber-50 text-amber-900 border-2 border-amber-400'
                         : answered
                         ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
                     }`}
                   >
                     {String(num).padStart(2, '0')}
+                    {isFlagged && (
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500 border border-white" />
+                    )}
                   </button>
                 );
               })}
@@ -967,6 +1308,9 @@ function ExamContent() {
               </span>
               <span className="flex items-center gap-1.5 font-medium">
                 <span className="w-3 h-3 rounded bg-[#0f2d22] inline-block" /> Đang chọn
+              </span>
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" /> Xem lại
               </span>
             </div>
           </div>
@@ -1027,11 +1371,12 @@ function ExamContent() {
               <span>Tự luận ({wordCount >= 500 ? 'Đủ 500 chữ' : `${wordCount}/500`})</span>
             </button>
 
-            <div className="grid grid-cols-5 gap-2 max-h-[42vh] overflow-y-auto pr-1">
+            <div className="grid grid-cols-5 gap-2 max-h-[42vh] overflow-y-auto p-0.5">
               {questions.map((q) => {
                 const num = q.number;
                 const answered = isAnswered(num);
                 const isActive = activeQuestion === String(num);
+                const isFlagged = Boolean(flaggedQuestions[String(num)]);
 
                 return (
                   <button
@@ -1041,16 +1386,23 @@ function ExamContent() {
                       scrollToQuestion(num);
                       setShowMobilePalette(false);
                     }}
-                    title={`Câu ${num}`}
-                    className={`w-full aspect-square rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center justify-center ${
+                    title={`Câu ${num}${isFlagged ? ' (Đánh dấu xem lại)' : ''}`}
+                    className={`relative w-full aspect-square rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center justify-center ${
                       isActive
                         ? 'bg-[#0f2d22] text-white ring-2 ring-emerald-400 shadow-xs'
+                        : isFlagged
+                        ? answered
+                          ? 'bg-emerald-100 text-emerald-900 border-2 border-amber-400'
+                          : 'bg-amber-50 text-amber-900 border-2 border-amber-400'
                         : answered
                         ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
                     }`}
                   >
                     {String(num).padStart(2, '0')}
+                    {isFlagged && (
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500 border border-white" />
+                    )}
                   </button>
                 );
               })}
@@ -1084,6 +1436,9 @@ function ExamContent() {
               </span>
               <span className="flex items-center gap-1.5 font-medium">
                 <span className="w-3 h-3 rounded bg-[#0f2d22] inline-block" /> Đang chọn
+              </span>
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" /> Xem lại
               </span>
             </div>
 
@@ -1130,6 +1485,11 @@ function ExamContent() {
                 {unansweredCount > 0 && (
                   <p className="text-xs text-red-600 font-semibold">
                     (Còn {unansweredCount} câu chưa điền)
+                  </p>
+                )}
+                {flaggedCount > 0 && (
+                  <p className="text-xs text-amber-700 font-semibold">
+                    (Có {flaggedCount} câu đang đánh dấu xem lại)
                   </p>
                 )}
               </div>

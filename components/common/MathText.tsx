@@ -8,13 +8,31 @@ interface MathTextProps {
   className?: string;
 }
 
+/**
+ * Render đoạn văn bản thường với định dạng in đậm `**...**` và giữ nguyên xuống dòng.
+ */
+function renderPlainWithBold(segment: string, keyPrefix: number) {
+  const boldParts = segment.split(/(\*\*[^*\n]+?\*\*)/g);
+  return boldParts.map((sub, subIdx) => {
+    if (!sub) return null;
+    if (sub.startsWith('**') && sub.endsWith('**') && sub.length >= 4) {
+      return (
+        <strong key={`${keyPrefix}-${subIdx}`} className="font-bold text-slate-900">
+          {sub.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={`${keyPrefix}-${subIdx}`}>{sub}</React.Fragment>;
+  });
+}
+
 export const MathText: React.FC<MathTextProps> = ({ text, className = '' }) => {
   if (!text) return null;
 
   const parts = text.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
 
   return (
-    <span className={className}>
+    <span className={`whitespace-pre-line ${className}`.trim()}>
       {parts.map((part, index) => {
         if (!part) return null;
 
@@ -36,7 +54,7 @@ export const MathText: React.FC<MathTextProps> = ({ text, className = '' }) => {
           );
         }
 
-        return <React.Fragment key={index}>{part}</React.Fragment>;
+        return <React.Fragment key={index}>{renderPlainWithBold(part, index)}</React.Fragment>;
       })}
     </span>
   );

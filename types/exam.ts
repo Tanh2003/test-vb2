@@ -65,6 +65,7 @@ export interface ExtractedEssay {
   citation: string;                  // nguồn trích dẫn
   minWords: number;                  // 500
   maxPoints: number;                 // 30
+  rubric?: RichText;                 // hướng dẫn chấm / dàn ý (chỉ hiện sau khi nộp bài)
 }
 
 export interface ExtractedGroup {
@@ -320,6 +321,8 @@ export interface GradingResult {
 export interface SubmissionDetail {
   questionNumber: number;
   type: QuestionType;
+  groupId?: string;
+  groupContent?: string;
   stem: string;
   options?: { key: OptionKey; text: string }[];
   userAnswer: string;
@@ -351,5 +354,7 @@ export interface SubmissionResult {
   essayWordCount: number;
   essayFeedback: string;
   essayText: string;
+  essayPrompt?: string;
+  essayRubric?: string;
   details: SubmissionDetail[];
 }

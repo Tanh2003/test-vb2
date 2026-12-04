@@ -877,8 +877,31 @@ function ResultContent() {
 
                 {/* Nhận xét chấm tự luận */}
                 <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl text-xs sm:text-sm text-emerald-950 leading-relaxed">
-                  <strong>Nhận xét & Thang điểm:</strong> {currentResult.essayFeedback}
+                  <strong>Nhận xét &amp; Thang điểm:</strong> {currentResult.essayFeedback}
                 </div>
+
+                {/* Đề bài & Hướng dẫn chấm / Dàn ý gợi ý chính thức (nếu có) */}
+                {currentResult.essayPrompt && (
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-xs sm:text-sm text-slate-800 space-y-1">
+                    <span className="font-extrabold text-slate-600 block text-[11px] uppercase">
+                      Đề bài tự luận:
+                    </span>
+                    <div className="leading-relaxed">
+                      <MathText text={currentResult.essayPrompt} />
+                    </div>
+                  </div>
+                )}
+
+                {currentResult.essayRubric && (
+                  <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl text-xs sm:text-sm text-slate-800 space-y-1.5">
+                    <span className="font-extrabold text-amber-900 block text-[11px] uppercase">
+                      Hướng dẫn chấm &amp; Dàn ý gợi ý chính thức:
+                    </span>
+                    <div className="leading-relaxed">
+                      <MathText text={currentResult.essayRubric} />
+                    </div>
+                  </div>
+                )}
 
                 {/* Nội dung bài viết */}
                 {expandedEssay && (
@@ -947,18 +970,36 @@ function ResultContent() {
 
                 {/* Danh sách các câu hỏi chi tiết */}
                 <div className="space-y-4">
-                  {filteredDetails.map((q) => {
+                  {filteredDetails.map((q, idx) => {
+                    const showGroupHeader =
+                      Boolean(q.groupContent) &&
+                      (idx === 0 || filteredDetails[idx - 1]?.groupId !== q.groupId);
+
                     return (
-                      <div
-                        key={q.questionNumber}
-                        className={`bg-white rounded-3xl p-6 border transition shadow-sm ${
-                          q.isCorrect
-                            ? 'border-emerald-200 ring-1 ring-emerald-200/50'
-                            : !q.userAnswer
-                            ? 'border-slate-200'
-                            : 'border-red-200 ring-1 ring-red-200/50'
-                        }`}
-                      >
+                      <div key={q.questionNumber} className="space-y-3">
+                        {showGroupHeader && q.groupContent && (
+                          <div className="bg-purple-50/80 border border-purple-200 rounded-3xl p-4 sm:p-5 space-y-2 shadow-2xs">
+                            <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-extrabold text-purple-900 border-b border-purple-200/60 pb-1.5">
+                              <Layers className="w-4 h-4 text-purple-700 shrink-0" />
+                              <span>
+                                Ngữ liệu chung {q.groupId ? `[${q.groupId.toUpperCase()}]` : ''}
+                              </span>
+                            </div>
+                            <div className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+                              <MathText text={q.groupContent} />
+                            </div>
+                          </div>
+                        )}
+
+                        <div
+                          className={`bg-white rounded-3xl p-6 border transition shadow-sm ${
+                            q.isCorrect
+                              ? 'border-emerald-200 ring-1 ring-emerald-200/50'
+                              : !q.userAnswer
+                              ? 'border-slate-200'
+                              : 'border-red-200 ring-1 ring-red-200/50'
+                          }`}
+                        >
                         {/* Tiêu đề câu hỏi */}
                         <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
                           <div className="flex items-center gap-2">
@@ -1077,6 +1118,7 @@ function ResultContent() {
                             </div>
                           </div>
                         )}
+                        </div>
                       </div>
                     );
                   })}
