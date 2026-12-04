@@ -814,6 +814,16 @@ function UploadContent() {
             <p className="text-xs sm:text-sm text-slate-600">
               Hỗ trợ 4 mã đề chuyên ngành (CA1, CA2, CA3, CA4) — đọc trực tiếp tệp <strong>PDF &amp; Word (.docx, .doc)</strong>, chuẩn hóa công thức Toán tự động.
             </p>
+            <div className="mt-2.5">
+              <Link
+                href={selectedCa ? `/import/manual?ca=${selectedCa}` : '/import/manual'}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0f2d22] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-xl transition"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Hệ thống đọc đề quá tải? Soạn đề thủ công ngay</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
@@ -1351,14 +1361,23 @@ function UploadContent() {
                     </div>
                   </div>
                   {errorMeta.isRetryable && !isParsing && (
-                    <button
-                      type="button"
-                      onClick={handleSubmit}
-                      className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Thử đọc lại đề ngay</span>
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={handleSubmit}
+                        className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Thử đọc lại đề ngay</span>
+                      </button>
+                      <Link
+                        href={selectedCa ? `/import/manual?ca=${selectedCa}` : '/import/manual'}
+                        className="w-full py-2 px-3 rounded-xl bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Hoặc nhập đề thủ công ngay</span>
+                      </Link>
+                    </div>
                   )}
                 </div>
               ) : errorMessage ? (

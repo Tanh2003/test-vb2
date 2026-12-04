@@ -21,6 +21,7 @@ import {
   Newspaper,
   User,
   ChevronRight,
+  Edit3,
 } from 'lucide-react';
 
 // ====================================================================
@@ -155,7 +156,7 @@ export default function Header({
   };
 
   const isActiveLink = (href: string) => {
-    if (href === '/') return pathname === '/';
+    if (href === '/' || href === '/import') return pathname === href;
     return pathname.startsWith(href);
   };
 
@@ -185,6 +186,7 @@ export default function Header({
     ...(candidate
       ? [
           { href: '/import', label: 'Upload đề PDF mới', icon: Upload },
+          { href: '/import/manual', label: 'Soạn đề thủ công', icon: Edit3 },
           { href: '/upload-history', label: 'Lịch sử upload đề', icon: FolderClock },
           { href: '/result', label: 'Lịch sử & kết quả thi', icon: FileCheck },
         ]
@@ -436,6 +438,27 @@ export default function Header({
                           <div className="text-xs font-bold text-slate-900">Lịch sử upload đề</div>
                           <div className="text-[11px] text-slate-500 truncate">
                             Quản lý các tệp đề PDF đã tải
+                          </div>
+                        </div>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
+                      </Link>
+
+                      <Link
+                        href="/import/manual"
+                        onClick={() => setIsUserMenuOpen(false)}
+                        className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition group ${
+                          isActiveLink('/import/manual')
+                            ? 'bg-emerald-50 text-emerald-950'
+                            : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-purple-100/80 text-purple-700 flex items-center justify-center shrink-0">
+                          <Edit3 className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-slate-900">Soạn đề thủ công</div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            Nhập trực tiếp 4 mã đề CA1–CA4
                           </div>
                         </div>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />

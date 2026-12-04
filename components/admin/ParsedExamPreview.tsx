@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import MathText from '@/components/common/MathText';
+import MathRichInput from '@/components/math/MathRichInput';
 import {
   PaperCode,
   PAPER_META,
@@ -22,7 +23,10 @@ import {
   Tag,
   Sparkles,
   Edit3,
+  Plus,
+  Trash2,
 } from 'lucide-react';
+import { useDialog } from '@/components/common/DialogProvider';
 
 export interface PreviewQuestion {
   number: number;
@@ -95,9 +99,15 @@ export const isQuestionAnswerValid = (q: PreviewQuestion): boolean => {
 interface Props {
   data: ParsedData;
   onChange: (updated: ParsedData) => void;
+  allowStructureEdit?: boolean;
 }
 
-export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
+export const ParsedExamPreview: React.FC<Props> = ({
+  data,
+  onChange,
+  allowStructureEdit = false,
+}) => {
+  const { showConfirm } = useDialog();
   const paperCode = (data.paperCode || data.examCode || 'CA1').toUpperCase() as PaperCode;
   const meta = PAPER_META[paperCode] || PAPER_META.CA1;
 
@@ -374,6 +384,140 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
     onChange({ ...data, groups: grps });
   };
 
+  const handleGroupRangeChange = (gIdx: number, rawFrom: number, rawTo: number) => {
+    const grps = [...(data.groups || [])];
+    const target = grps[gIdx];
+    if (!target) return;
+
+    const fromNumber = Math.max(1, Number.isFinite(rawFrom) ? rawFrom : 1);
+    const toNumber = Math.max(fromNumber, Number.isFinite(rawTo) ? rawTo : fromNumber);
+    grps[gIdx] = { ...target, fromNumber, toNumber };
+
+    const nextQuestions = questions.map((q) => {
+      const inRange = q.number >= fromNumber && q.number <= toNumber;
+      if (inRange) {
+        return q.groupId === target.id || !q.groupId ? { ...q, groupId: target.id } : q;
+      }
+      if (q.groupId === target.id) {
+        return { ...q, groupId: undefined };
+      }
+      return q;
+    });
+
+    onChange({ ...data, groups: grps, questions: nextQuestions });
+  };
+
+  const handleAddGroup = () => {
+    const grps = [...(data.groups || [])];
+    let idx = grps.length + 1;
+    while (grps.some((g) => g.id === `N${idx}`)) {
+      idx += 1;
+    }
+    const newId = `N${idx}`;
+    const lastTo = grps.length > 0 ? grps[grps.length - 1].toNumber : 0;
+    const fromNumber = Math.max(1, lastTo + 1);
+    const toNumber = Math.max(fromNumber, Math.min(fromNumber + 4, questions.length || fromNumber + 4));
+
+    const nextGroups = [...grps, { id: newId, fromNumber, toNumber, content: '' }];
+    const nextQuestions = questions.map((q) =>
+      q.number >= fromNumber && q.number <= toNumber && !q.groupId
+        ? { ...q, groupId: newId }
+        : q
+    );
+
+    setShowGroups(true);
+    onChange({ ...data, groups: nextGroups, questions: nextQuestions });
+  };
+
+  const handleDeleteGroup = async (gIdx: number) => {
+    const grps = data.groups || [];
+    const target = grps[gIdx];
+    if (!target) return;
+
+    const confirmed = await showConfirm({
+      title: 'Xóa nhóm ngữ liệu',
+      message: `Bạn có chắc muốn xóa Nhóm [${target.id}]? Nội dung đoạn ngữ liệu sẽ bị xóa, các câu hỏi vẫn được giữ lại.`,
+      variant: 'warning',
+      confirmText: 'Xóa nhóm',
+      cancelText: 'Hủy',
+    });
+    if (!confirmed) return;
+
+    const nextGroups = grps.filter((_, i) => i !== gIdx);
+    const nextQuestions = questions.map((q) =>
+      q.groupId === target.id ? { ...q, groupId: undefined } : q
+    );
+    onChange({ ...data, groups: nextGroups, questions: nextQuestions });
+  };
+
+  const handleAddQuestion = () => {
+    const maxNum = questions.reduce((max, q) => Math.max(max, q.number), 0);
+    const nextNum = maxNum + 1;
+    const defaultShort: QuestionType =
+      paperCode === 'CA3'
+        ? 'short_blanks'
+        : paperCode === 'CA4'
+          ? 'short_text'
+          : 'short_numeric';
+    const nextType: QuestionType = nextNum <= meta.mcqUntil ? 'mcq' : defaultShort;
+
+    const matchedGroup = (data.groups || []).find(
+      (g) => nextNum >= g.fromNumber && nextNum <= g.toNumber
+    );
+
+    const newQ: PreviewQuestion = {
+      number: nextNum,
+      type: nextType,
+      ...(matchedGroup ? { groupId: matchedGroup.id } : {}),
+      stem: '',
+      options:
+        nextType === 'mcq'
+          ? (['A', 'B', 'C', 'D'] as const).map((key) => ({ key, text: '' }))
+          : [],
+      correctAnswer: '',
+      ...(nextType === 'short_blanks' ? { blankCount: 2 } : {}),
+      explanation: '',
+    };
+
+    if (activeFilter !== 'ALL' && activeFilter !== nextType && activeFilter !== 'MISSING') {
+      setActiveFilter('ALL');
+    }
+
+    onChange({ ...data, questions: [...questions, newQ] });
+
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        const el = document.getElementById(`question-card-${nextNum}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    }
+  };
+
+  const handleDeleteQuestion = async (qIdx: number) => {
+    const target = questions[qIdx];
+    if (!target) return;
+
+    const confirmed = await showConfirm({
+      title: `Xóa Câu ${target.number}`,
+      message: `Bạn có chắc muốn xóa Câu ${target.number} khỏi đề thi không?`,
+      variant: 'danger',
+      confirmText: 'Xóa câu hỏi',
+      cancelText: 'Giữ lại',
+    });
+    if (!confirmed) return;
+
+    const nextQuestions = questions.filter((_, i) => i !== qIdx);
+    onChange({ ...data, questions: nextQuestions });
+  };
+
+  const handleRenumberQuestions = () => {
+    const renumbered = questions.map((q, idx) => ({
+      ...q,
+      number: idx + 1,
+    }));
+    onChange({ ...data, questions: renumbered });
+  };
+
   const isMatchedExpected = questions.length === meta.expectedQuestions;
 
   return (
@@ -484,7 +628,7 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
       </div>
 
       {/* 2. PHẦN I: TỰ LUẬN (30 ĐIỂM) */}
-      <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-sm space-y-3">
+      <div className="bg-white border border-slate-200/90 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
         <div
           className="flex items-center justify-between cursor-pointer select-none"
           onClick={() => setShowEssay(!showEssay)}
@@ -591,10 +735,10 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
       </div>
 
       {/* 3. PHẦN II: NGỮ LIỆU / TÌNH HUỐNG CHUNG (NẾU CÓ) */}
-      {data.groups && data.groups.length > 0 && (
-        <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-sm space-y-3">
+      {(allowStructureEdit || (data.groups && data.groups.length > 0)) && (
+        <div className="bg-white border border-slate-200/90 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
           <div
-            className="flex items-center justify-between cursor-pointer select-none"
+            className="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none"
             onClick={() => setShowGroups(!showGroups)}
           >
             <div className="flex items-center gap-2.5">
@@ -603,42 +747,112 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
               </div>
               <div>
                 <h4 className="font-extrabold text-base text-[#0f2d22]">
-                  Đoạn ngữ liệu / Tình huống chung ({data.groups.length} nhóm)
+                  Đoạn ngữ liệu / Tình huống chung ({(data.groups || []).length} nhóm)
                 </h4>
-                <p className="text-xs text-slate-500 font-medium">Áp dụng cho các câu hỏi chùm</p>
+                <p className="text-xs text-slate-500 font-medium">Áp dụng cho các câu hỏi chùm hoặc bài đọc hiểu</p>
               </div>
             </div>
-            {showGroups ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
+            <div className="flex items-center gap-2">
+              {allowStructureEdit && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleAddGroup();
+                  }}
+                  className="text-xs font-bold px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Thêm nhóm ngữ liệu</span>
+                </button>
+              )}
+              {showGroups ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
+            </div>
           </div>
 
           {showGroups && (
             <div className="space-y-4 pt-3 border-t border-slate-100">
-              {data.groups.map((grp, gIdx) => (
-                <div key={grp.id || gIdx} className="bg-purple-50/40 border border-purple-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-purple-900 uppercase tracking-wider flex items-center gap-1.5">
-                      <Tag className="w-3.5 h-3.5 text-purple-700" />
-                      Nhóm [{grp.id}] &bull; Áp dụng cho các câu từ {grp.fromNumber} đến {grp.toNumber}
-                    </span>
+              {(!data.groups || data.groups.length === 0) ? (
+                <p className="text-xs text-slate-500 italic">
+                  Chưa có đoạn ngữ liệu chung nào. Bấm &ldquo;Thêm nhóm ngữ liệu&rdquo; nếu đề có đoạn văn, bảng số liệu hoặc tình huống dùng chung cho nhiều câu hỏi.
+                </p>
+              ) : (
+                data.groups.map((grp, gIdx) => (
+                  <div key={grp.id || gIdx} className="bg-purple-50/40 border border-purple-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-purple-900 uppercase tracking-wider flex items-center gap-1.5">
+                        <Tag className="w-3.5 h-3.5 text-purple-700" />
+                        Nhóm [{grp.id}] &bull; Áp dụng từ câu {grp.fromNumber} đến {grp.toNumber}
+                      </span>
+
+                      {allowStructureEdit && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <label className="flex items-center gap-1 font-semibold text-purple-900">
+                            <span>Từ câu</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={grp.fromNumber}
+                              onChange={(e) =>
+                                handleGroupRangeChange(
+                                  gIdx,
+                                  Number.parseInt(e.target.value || '1', 10),
+                                  grp.toNumber
+                                )
+                              }
+                              className="w-16 bg-white border border-purple-300 rounded-lg px-2 py-1 text-center font-bold text-slate-800 focus:outline-none focus:border-purple-600"
+                            />
+                          </label>
+                          <label className="flex items-center gap-1 font-semibold text-purple-900">
+                            <span>đến</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={grp.toNumber}
+                              onChange={(e) =>
+                                handleGroupRangeChange(
+                                  gIdx,
+                                  grp.fromNumber,
+                                  Number.parseInt(e.target.value || String(grp.fromNumber), 10)
+                                )
+                              }
+                              className="w-16 bg-white border border-purple-300 rounded-lg px-2 py-1 text-center font-bold text-slate-800 focus:outline-none focus:border-purple-600"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteGroup(gIdx)}
+                            className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold flex items-center gap-1 transition cursor-pointer"
+                            title="Xóa nhóm ngữ liệu"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Xóa</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <MathRichInput
+                      rows={3}
+                      value={grp.content}
+                      onChange={(v) => updateGroup(gIdx, { content: v })}
+                      placeholder="Nhập đoạn văn đọc hiểu, bảng số liệu hoặc tình huống chung..."
+                      className="w-full bg-white border border-purple-300 rounded-xl p-3 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-purple-600 transition"
+                    />
+                    {grp.content.trim() && (
+                      <div className="bg-white/80 p-3 rounded-xl border border-purple-200/70 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                        <MathText text={grp.content} />
+                      </div>
+                    )}
                   </div>
-                  <textarea
-                    rows={3}
-                    value={grp.content}
-                    onChange={(e) => updateGroup(gIdx, { content: e.target.value })}
-                    className="w-full bg-white border border-purple-300 rounded-xl p-3 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-purple-600 transition"
-                  />
-                  <div className="bg-white/80 p-3 rounded-xl border border-purple-200/70 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                    <MathText text={grp.content} />
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           )}
         </div>
       )}
 
       {/* 4. BẢNG ĐIỀN NHANH ĐÁP ÁN CHO ĐỀ THI */}
-      <div id="answer-matrix-section" className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-sm space-y-4">
+      <div id="answer-matrix-section" className="bg-white border border-slate-200/90 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold">
@@ -720,13 +934,12 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
 
         {/* Ma trận nút bấm chọn đáp án nhanh */}
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10 gap-2 max-h-[360px] overflow-y-auto p-1">
-          {questions.map((q) => {
-            const originalIdx = questions.findIndex((item) => item.number === q.number);
+          {questions.map((q, originalIdx) => {
             const hasAns = isQuestionAnswerValid(q);
 
             return (
               <div
-                key={q.number}
+                key={`${q.number}-${originalIdx}`}
                 className={`p-2 rounded-xl border flex flex-col justify-between gap-1.5 transition ${
                   hasAns
                     ? 'bg-emerald-50/60 border-emerald-200'
@@ -854,7 +1067,28 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {allowStructureEdit && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleAddQuestion}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0f2d22] hover:bg-[#184232] text-white transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Thêm câu hỏi</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRenumberQuestions}
+                  className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer"
+                  title="Đánh lại số thứ tự câu hỏi liên tiếp từ 1"
+                >
+                  Đánh số lại
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               onClick={() => setActiveFilter('MISSING')}
@@ -888,14 +1122,14 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
         {/* Danh sách từng câu hỏi (Nền thẻ trắng đẹp mắt) */}
         <div className="space-y-4">
           {filteredQuestions.map((q) => {
-            const originalIdx = questions.findIndex((item) => item.number === q.number);
+            const originalIdx = questions.findIndex((item) => item === q);
             const hasAns = isQuestionAnswerValid(q);
 
             return (
               <div
-                key={q.number}
+                key={`${q.number}-${originalIdx}`}
                 id={`question-card-${q.number}`}
-                className={`bg-white border rounded-3xl p-6 space-y-4 transition-all shadow-sm ${
+                className={`bg-white border rounded-3xl p-4 sm:p-6 space-y-4 transition-all shadow-sm ${
                   !hasAns
                     ? 'border-amber-400 ring-2 ring-amber-100'
                     : q.needsReview
@@ -933,11 +1167,31 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                       <option value="short_text">Trả lời ngắn khái niệm</option>
                     </select>
 
-                    {/* Badge nhóm */}
-                    {q.groupId && (
-                      <span className="text-xs font-medium text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-0.5 rounded-full">
-                        Nhóm: {q.groupId}
-                      </span>
+                    {/* Badge nhóm hoặc chọn nhóm */}
+                    {allowStructureEdit && (data.groups?.length || 0) > 0 ? (
+                      <select
+                        value={q.groupId || ''}
+                        onChange={(e) =>
+                          updateQuestion(originalIdx, {
+                            groupId: e.target.value || undefined,
+                          })
+                        }
+                        title="Gán câu hỏi vào đoạn ngữ liệu chung"
+                        className="text-xs font-semibold px-2.5 py-1 rounded-full border border-purple-200 bg-purple-50 text-purple-800 cursor-pointer focus:outline-none"
+                      >
+                        <option value="">Không thuộc nhóm</option>
+                        {(data.groups || []).map((g) => (
+                          <option key={g.id} value={g.id}>
+                            Nhóm {g.id} (C.{g.fromNumber}-{g.toNumber})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      q.groupId && (
+                        <span className="text-xs font-medium text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-0.5 rounded-full">
+                          Nhóm: {q.groupId}
+                        </span>
+                      )
                     )}
 
                     {q.hasFigureOrTable && (
@@ -969,6 +1223,18 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                       <AlertTriangle className="w-3.5 h-3.5" />
                       <span>{q.needsReview ? 'Đánh dấu cần xem lại' : 'Đã chuẩn hoá'}</span>
                     </button>
+
+                    {allowStructureEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteQuestion(originalIdx)}
+                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 cursor-pointer transition flex items-center gap-1"
+                        title={`Xóa Câu ${q.number}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Xóa</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -977,10 +1243,11 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                   <label className="block text-xs font-bold text-slate-700">
                     Nội dung câu hỏi:
                   </label>
-                  <textarea
+                  <MathRichInput
                     rows={2}
                     value={q.stem}
-                    onChange={(e) => updateQuestion(originalIdx, { stem: e.target.value })}
+                    onChange={(v) => updateQuestion(originalIdx, { stem: v })}
+                    placeholder="Nhập nội dung câu hỏi. Cần phân số, căn, tích phân...? Bấm nút ∑ Công thức."
                     className="w-full bg-slate-50/70 border border-slate-300 rounded-xl p-3 text-sm text-slate-800 focus:outline-none focus:border-[#0f2d22] focus:bg-white transition"
                   />
                   <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-sm text-slate-800 leading-relaxed">
@@ -1023,28 +1290,36 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                       {(q.options || []).map((opt) => (
                         <div
                           key={opt.key}
-                          className={`p-3 rounded-2xl border flex items-center gap-3 transition ${
+                          className={`p-3 rounded-2xl border flex flex-col gap-1.5 transition ${
                             q.correctAnswer === opt.key
                               ? 'bg-emerald-50/70 border-emerald-400 ring-1 ring-emerald-300'
                               : 'bg-slate-50/70 border-slate-200'
                           }`}
                         >
-                          <span
-                            className={`font-black text-sm w-5 shrink-0 ${
-                              q.correctAnswer === opt.key ? 'text-emerald-700' : 'text-slate-500'
-                            }`}
-                          >
-                            {opt.key}.
-                          </span>
-                          <input
-                            type="text"
-                            value={opt.text}
-                            onChange={(e) => updateOptionText(originalIdx, opt.key, e.target.value)}
-                            className="w-full bg-transparent text-slate-800 text-xs sm:text-sm focus:outline-none"
-                          />
-                          <div className="hidden sm:block shrink-0 text-slate-600 pl-2.5 border-l border-slate-200 max-w-[130px] truncate text-xs">
-                            <MathText text={opt.text} />
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`font-black text-sm w-5 shrink-0 ${
+                                q.correctAnswer === opt.key ? 'text-emerald-700' : 'text-slate-500'
+                              }`}
+                            >
+                              {opt.key}.
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              <MathRichInput
+                                variant="compact"
+                                multiline={false}
+                                value={opt.text}
+                                onChange={(v) => updateOptionText(originalIdx, opt.key, v)}
+                                placeholder={`Nội dung phương án ${opt.key}`}
+                                className="w-full bg-white/70 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-[#0f2d22]"
+                              />
+                            </div>
                           </div>
+                          {opt.text.includes('$') && (
+                            <div className="text-xs sm:text-sm text-slate-700 pl-7 overflow-x-auto">
+                              <MathText text={opt.text} />
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1165,14 +1440,14 @@ export const ParsedExamPreview: React.FC<Props> = ({ data, onChange }) => {
                   <span className="block text-xs font-bold text-slate-600">
                     Hướng dẫn giải / Căn cứ pháp lý trích dẫn:
                   </span>
-                  <input
-                    type="text"
+                  <MathRichInput
+                    rows={2}
                     value={q.explanation || ''}
-                    onChange={(e) =>
-                      updateQuestion(originalIdx, { explanation: e.target.value })
+                    onChange={(v) =>
+                      updateQuestion(originalIdx, { explanation: v })
                     }
                     placeholder="Nhập lời giải hoặc căn cứ điều luật..."
-                    className="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-700 focus:outline-none focus:border-[#0f2d22] focus:bg-white transition"
+                    className="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-700 focus:outline-none focus:border-[#0f2d22] focus:bg-white transition"
                   />
                   {q.explanation && (
                     <div className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
