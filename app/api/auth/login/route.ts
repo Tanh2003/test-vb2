@@ -122,7 +122,8 @@ export async function POST(request: Request) {
 
       // Ưu tiên 2: Xác thực qua Firebase Auth REST API (nếu chưa so sánh được)
       let resolvedIdToken: string | null = null;
-      if (!isPasswordCorrect && userData?.email) {
+      const loginEmail = userData?.email || (trimmedAccount.includes('@') ? trimmedAccount : '');
+      if (!isPasswordCorrect && loginEmail) {
         try {
           const verifyRes = await fetch(
             `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
@@ -130,7 +131,7 @@ export async function POST(request: Request) {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                email: userData.email,
+                email: loginEmail,
                 password,
                 returnSecureToken: true,
               }),

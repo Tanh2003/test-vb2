@@ -1,8 +1,8 @@
-import { initializeApp, getApps, getApp } from 'firebase-admin/app';
-import type { Credential, GoogleOAuthAccessToken } from 'firebase-admin/app';
+import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { Firestore } from '@google-cloud/firestore';
 import { GoogleAuth, JWT } from 'google-auth-library';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -37,14 +37,36 @@ if (typeof console !== 'undefined' && console.warn) {
   };
 }
 
+function cleanEnvValue(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .trim()
+    .replace(/,+\s*$/, '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
+function normalizePrivateKey(raw?: string): string | undefined {
+  const cleaned = cleanEnvValue(raw);
+  if (!cleaned) return undefined;
+  const unescaped = cleaned.replace(/\\n/g, '\n');
+  const pemMatch = unescaped.match(
+    /-----BEGIN [A-Z ]+-----[\s\S]+?-----END [A-Z ]+-----/
+  );
+  if (pemMatch) {
+    return `${pemMatch[0].trim()}\n`;
+  }
+  return unescaped;
+}
+
 // 1. Trích xuất thông tin cấu hình Service Account an toàn
 function getServiceAccountInfo() {
-  const projectId = process.env.FIREBASE_PROJECT_ID || 'exam-vb2';
+  const projectId = cleanEnvValue(process.env.FIREBASE_PROJECT_ID) || 'exam-vb2';
   const clientEmail =
-    process.env.FIREBASE_CLIENT_EMAIL ||
+    cleanEnvValue(process.env.FIREBASE_CLIENT_EMAIL) ||
     'firebase-adminsdk-fbsvc@exam-vb2.iam.gserviceaccount.com';
-  const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY;
-  const privateKey = rawPrivateKey ? rawPrivateKey.replace(/\\n/g, '\n') : undefined;
+  const privateKey = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
 
   if (privateKey) {
     return { projectId, clientEmail, privateKey };
@@ -58,7 +80,7 @@ function getServiceAccountInfo() {
       return {
         projectId: sa.project_id || projectId,
         clientEmail: sa.client_email || clientEmail,
-        privateKey: sa.private_key,
+        privateKey: normalizePrivateKey(sa.private_key),
       };
     }
   } catch (err) {
@@ -70,48 +92,36 @@ function getServiceAccountInfo() {
 
 const saInfo = getServiceAccountInfo();
 
-// 2. Tạo Custom Credential dùng JWT constructor chuẩn mới (loại bỏ hoàn toàn cert() và fromJSON deprecated)
-function createCustomCredential(email: string, key: string): Credential {
-  const jwt = new JWT({
-    email,
-    key,
-    scopes: [
-      'https://www.googleapis.com/auth/cloud-platform',
-      'https://www.googleapis.com/auth/firebase.database',
-      'https://www.googleapis.com/auth/firebase.messaging',
-      'https://www.googleapis.com/auth/identitytoolkit',
-      'https://www.googleapis.com/auth/userinfo.email',
-    ],
-  });
+const configFingerprint = crypto
+  .createHash('sha256')
+  .update(`${saInfo.projectId}|${saInfo.clientEmail}|${saInfo.privateKey || 'missing'}`)
+  .digest('hex')
+  .slice(0, 10);
 
-  return {
-    getAccessToken: async (): Promise<GoogleOAuthAccessToken> => {
-      const res = await jwt.getAccessToken();
-      const expiry = jwt.credentials?.expiry_date;
-      const expiresIn = expiry ? Math.max(0, Math.floor((expiry - Date.now()) / 1000)) : 3600;
-      return {
-        access_token: res?.token || '',
-        expires_in: expiresIn || 3600,
-      };
-    },
-  };
-}
+const namedAppName = `vb2_admin_${configFingerprint}`;
 
-// 3. Khởi tạo Firebase Admin App (phục vụ Firebase Auth)
+// 2. Khởi tạo Firebase Admin App theo fingerprint (tránh dính cache [DEFAULT] cũ khi HMR / reload .env)
+const existingNamedApp = getApps().find((a) => a.name === namedAppName);
 const adminApp =
-  getApps().length === 0
-    ? initializeApp({
-        credential:
-          saInfo.privateKey && saInfo.clientEmail
-            ? createCustomCredential(saInfo.clientEmail, saInfo.privateKey)
-            : undefined,
-        projectId: saInfo.projectId,
-      })
-    : getApp();
+  existingNamedApp ||
+  initializeApp(
+    {
+      credential:
+        saInfo.privateKey && saInfo.clientEmail
+          ? cert({
+              projectId: saInfo.projectId,
+              clientEmail: saInfo.clientEmail,
+              privateKey: saInfo.privateKey,
+            })
+          : undefined,
+      projectId: saInfo.projectId,
+    },
+    namedAppName
+  );
 
 export const adminAuth = getAuth(adminApp);
 
-// 4. Khởi tạo Firestore theo chuẩn mới của Google Cloud:
+// 3. Khởi tạo Firestore theo chuẩn mới của Google Cloud:
 // Sử dụng `JWT` constructor và `auth` object constructor thay cho `credentials` và `fromJSON` đã bị deprecate
 function initFirestoreClient(): Firestore {
   if (saInfo.privateKey) {
@@ -145,9 +155,20 @@ function initFirestoreClient(): Firestore {
   });
 }
 
-// Khởi tạo Singleton Firestore Instance an toàn cho SSR / Server Actions
-const globalForFirestore = global as unknown as { adminDb?: Firestore };
-export const adminDb = globalForFirestore.adminDb || initFirestoreClient();
-if (process.env.NODE_ENV !== 'production') globalForFirestore.adminDb = adminDb;
+// Khởi tạo Singleton Firestore Instance an toàn (tự làm mới nếu fingerprint .env thay đổi)
+const globalForFirestore = global as unknown as {
+  adminDb?: Firestore;
+  adminDbFingerprint?: string;
+};
+
+export const adminDb =
+  globalForFirestore.adminDb && globalForFirestore.adminDbFingerprint === configFingerprint
+    ? globalForFirestore.adminDb
+    : initFirestoreClient();
+
+if (process.env.NODE_ENV !== 'production') {
+  globalForFirestore.adminDb = adminDb;
+  globalForFirestore.adminDbFingerprint = configFingerprint;
+}
 
 export default adminApp;
