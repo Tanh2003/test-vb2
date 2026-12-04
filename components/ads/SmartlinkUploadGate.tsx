@@ -95,8 +95,8 @@ export default function SmartlinkUploadGate({
 
           <p className="text-xs sm:text-sm opacity-90 leading-relaxed max-w-3xl">
             {isUnlocked
-              ? 'Cảm ơn bạn đã ủng hộ hệ thống duy trì máy chủ AI miễn phí. Bây giờ bạn có thể chọn file PDF đề thi, đáp án và bấm bóc tách đề ngay bên dưới.'
-              : `Để duy trì chi phí hệ thống AI đọc đề PDF miễn phí cho thí sinh, bạn vui lòng bấm vào nút liên kết tài trợ bên cạnh đủ ${REQUIRED_UPLOAD_AD_CLICKS} lần (còn ${remaining} lần nữa). Mỗi lần bấm sẽ mở liên kết ở tab mới và tự động cộng lượt cho bạn.`}
+              ? 'Cảm ơn bạn đã ủng hộ hệ thống duy trì máy chủ AI miễn phí. Bây giờ bạn có thể chọn tệp PDF hoặc Word đề thi, đáp án và bấm bóc tách đề ngay bên dưới.'
+              : `Để duy trì chi phí hệ thống AI đọc đề PDF & Word miễn phí cho thí sinh, bạn vui lòng bấm vào nút liên kết tài trợ bên cạnh đủ ${REQUIRED_UPLOAD_AD_CLICKS} lần (còn ${remaining} lần nữa). Mỗi lần bấm sẽ mở liên kết ở tab mới và tự động cộng lượt cho bạn.`}
           </p>
         </div>
 

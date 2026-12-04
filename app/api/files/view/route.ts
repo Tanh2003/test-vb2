@@ -16,9 +16,20 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Không thể đọc nội dung tệp từ kho lưu trữ' }, { status: 404 });
     }
 
+    const fileName = key.split('/').pop() || 'document.pdf';
+    const lowerKey = key.toLowerCase();
+    const isDocx = lowerKey.endsWith('.docx');
+    const isDoc = lowerKey.endsWith('.doc');
+    const resolvedContentType = isDocx
+      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      : isDoc
+      ? 'application/msword'
+      : contentType || 'application/pdf';
+    const disposition = isDocx || isDoc ? 'attachment' : 'inline';
+
     const headers = new Headers();
-    headers.set('Content-Type', contentType || 'application/pdf');
-    headers.set('Content-Disposition', `inline; filename="${key.split('/').pop() || 'document.pdf'}"`);
+    headers.set('Content-Type', resolvedContentType);
+    headers.set('Content-Disposition', `${disposition}; filename="${fileName}"`);
     headers.set('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
     if (contentLength) {
       headers.set('Content-Length', contentLength);

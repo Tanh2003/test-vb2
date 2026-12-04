@@ -31,7 +31,42 @@ import {
 import { PaperCode, PAPER_META } from '@/types/exam';
 import Header from '@/components/common/Header';
 import SmartlinkUploadGate from '@/components/ads/SmartlinkUploadGate';
+import { useDialog } from '@/components/common/DialogProvider';
 import { REQUIRED_UPLOAD_AD_CLICKS } from '@/lib/ads';
+
+const MAX_UPLOAD_SIZE_MB = 2;
+const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+
+const ACCEPTED_DOC_ATTR =
+  '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+function isSupportedDocFile(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  return (
+    lower.endsWith('.pdf') ||
+    lower.endsWith('.docx') ||
+    lower.endsWith('.doc') ||
+    file.type === 'application/pdf' ||
+    file.type === 'application/msword' ||
+    file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
+}
+
+function validateUploadFile(file: File, label: string): string | null {
+  if (!isSupportedDocFile(file)) {
+    return `Chỉ hỗ trợ ${label} định dạng PDF (.pdf) hoặc Word (.docx, .doc)!`;
+  }
+  if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+    const sizeMb = (file.size / 1024 / 1024).toFixed(2);
+    return `${label.charAt(0).toUpperCase() + label.slice(1)} có dung lượng ${sizeMb} MB, vượt quá giới hạn tối đa ${MAX_UPLOAD_SIZE_MB}MB. Vui lòng nén tệp nhỏ hơn ${MAX_UPLOAD_SIZE_MB}MB rồi thử lại!`;
+  }
+  return null;
+}
+
+function getFileFormatBadge(fileName?: string): 'WORD' | 'PDF' {
+  const lower = (fileName || '').toLowerCase();
+  return lower.endsWith('.doc') || lower.endsWith('.docx') ? 'WORD' : 'PDF';
+}
 
 interface CandidateInfo {
   uid?: string;
@@ -55,6 +90,7 @@ function checkIsAdmin(cand: CandidateInfo | null): boolean {
 function UploadContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { showAlert, showConfirm } = useDialog();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const answerFileInputRef = useRef<HTMLInputElement>(null);
   const supplementAnswerInputRef = useRef<HTMLInputElement>(null);
@@ -157,7 +193,7 @@ function UploadContent() {
   };
 
   // Tự động kiểm tra nếu tên file có chứa mã đề khác với mã đang chọn
-  const checkMismatchedCa = (file: File, currentCa: PaperCode | null) => {
+  const checkMismatchedCa = async (file: File, currentCa: PaperCode | null) => {
     const nameUpper = file.name.toUpperCase();
     const detected = (['CA1', 'CA2', 'CA3', 'CA4'] as const).find((c) =>
       nameUpper.includes(c)
@@ -166,9 +202,13 @@ function UploadContent() {
       if (!currentCa) {
         handleSelectCa(detected);
       } else if (detected !== currentCa) {
-        const confirmSwitch = confirm(
-          `Bạn đang chọn mã đề "${currentCa}" (${PAPER_META[currentCa]?.subject || ''}) nhưng tệp tải lên là "${file.name}" (chứa mã đề ${detected} - ${PAPER_META[detected]?.subject || ''}).\n\nBạn có muốn tự động chuyển sang mã đề ${detected} không?`
-        );
+        const confirmSwitch = await showConfirm({
+          title: 'Phát hiện khác mã đề',
+          message: `Bạn đang chọn mã đề "${currentCa}" (${PAPER_META[currentCa]?.subject || ''}) nhưng tệp tải lên là "${file.name}" (chứa mã đề ${detected} - ${PAPER_META[detected]?.subject || ''}).\n\nBạn có muốn tự động chuyển sang mã đề ${detected} không?`,
+          variant: 'warning',
+          confirmText: `Chuyển sang ${detected}`,
+          cancelText: `Giữ ${currentCa}`,
+        });
         if (confirmSwitch) {
           handleSelectCa(detected);
         }
@@ -176,60 +216,106 @@ function UploadContent() {
     }
   };
 
-  // Drag & drop handlers for Exam PDF
+  // Drag & drop handlers for Exam PDF / Word
   const handleExamDrop = (e: React.DragEvent) => {
     e.preventDefault();
     if (!requireSmartlinkUnlock()) return;
     if (!selectedCa) {
-      alert('Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi tải file!');
+      void showAlert({
+        title: 'Chưa chọn mã đề thi',
+        message: 'Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi tải file!',
+        variant: 'warning',
+      });
       return;
     }
     if (e.dataTransfer.files?.[0]) {
       const file = e.dataTransfer.files[0];
-      if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
-        checkMismatchedCa(file, selectedCa);
-        setExamFile(file);
-        setErrorMessage(null);
-      } else {
-        alert('Chỉ nhận file đề thi định dạng .pdf!');
+      const err = validateUploadFile(file, 'tệp đề thi');
+      if (err) {
+        void showAlert({
+          title: 'Tệp không hợp lệ',
+          message: err,
+          variant: 'warning',
+        });
+        return;
       }
+      void checkMismatchedCa(file, selectedCa);
+      setExamFile(file);
+      setErrorMessage(null);
     }
   };
 
-  // Drag & drop handlers for Answer PDF
+  // Drag & drop handlers for Answer PDF / Word
   const handleAnswerDrop = (e: React.DragEvent) => {
     e.preventDefault();
     if (!requireSmartlinkUnlock()) return;
     if (!selectedCa) {
-      alert('Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi tải file đáp án!');
+      void showAlert({
+        title: 'Chưa chọn mã đề thi',
+        message: 'Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi tải file đáp án!',
+        variant: 'warning',
+      });
       return;
     }
     if (e.dataTransfer.files?.[0]) {
       const file = e.dataTransfer.files[0];
-      if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
-        setAnswerFile(file);
-      } else {
-        alert('Chỉ nhận file đáp án định dạng .pdf!');
+      const err = validateUploadFile(file, 'tệp đáp án');
+      if (err) {
+        void showAlert({
+          title: 'Tệp đáp án không hợp lệ',
+          message: err,
+          variant: 'warning',
+        });
+        return;
       }
+      setAnswerFile(file);
     }
   };
 
-  // Submit and call PDF extraction API (có tự động thử lại 1 lần nếu máy chủ quá tải tạm thời)
+  // Submit and call document extraction API (có tự động thử lại 1 lần nếu máy chủ quá tải tạm thời)
   const handleSubmit = async () => {
     if (!requireSmartlinkUnlock()) return;
     if (!selectedCa) {
-      alert('Vui lòng chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi bóc tách đề!');
+      void showAlert({
+        title: 'Chưa chọn mã đề thi',
+        message: 'Vui lòng chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi bóc tách đề!',
+        variant: 'warning',
+      });
       return;
     }
     if (!examFile) {
-      alert('Vui lòng chọn hoặc kéo thả file đề thi PDF!');
+      void showAlert({
+        title: 'Chưa chọn tệp đề thi',
+        message: 'Vui lòng chọn hoặc kéo thả tệp đề thi PDF hoặc Word!',
+        variant: 'warning',
+      });
       return;
+    }
+    const examValidationErr = validateUploadFile(examFile, 'tệp đề thi');
+    if (examValidationErr) {
+      void showAlert({
+        title: 'Tệp đề thi không hợp lệ',
+        message: examValidationErr,
+        variant: 'warning',
+      });
+      return;
+    }
+    if (answerFile) {
+      const ansValidationErr = validateUploadFile(answerFile, 'tệp đáp án');
+      if (ansValidationErr) {
+        void showAlert({
+          title: 'Tệp đáp án không hợp lệ',
+          message: ansValidationErr,
+          variant: 'warning',
+        });
+        return;
+      }
     }
 
     setIsParsing(true);
     setErrorMessage(null);
     setErrorMeta(null);
-    setParsingStep('Đang tải tệp PDF lên hệ thống...');
+    setParsingStep('Đang tải tệp tài liệu lên hệ thống...');
 
     try {
       const currentUserId = candidate?.uid || candidate?.id || candidate?.sbd || candidate?.email || '';
@@ -262,7 +348,7 @@ function UploadContent() {
         return { res, body };
       };
 
-      setParsingStep('Hệ thống đang đọc nội dung, hình ảnh và công thức trong tệp PDF...');
+      setParsingStep('Hệ thống đang đọc nội dung, hình ảnh và công thức trong tệp tài liệu...');
 
       let { res, body } = await callParseApi();
 
@@ -283,11 +369,11 @@ function UploadContent() {
           typeof body?.error === 'string' && body.error.trim()
             ? body.error.trim()
             : retryable
-            ? 'Hệ thống đọc đề hiện đang có nhiều người truy cập cùng lúc nên tạm thời quá tải. Tệp PDF của bạn vẫn bình thường — bạn hãy bấm Thử lại nhé.'
-            : 'Không thể đọc được nội dung từ tệp PDF này. Vui lòng kiểm tra xem tệp có bị hỏng hoặc bị khóa mật khẩu hay không.';
+            ? 'Hệ thống đọc đề hiện đang có nhiều người truy cập cùng lúc nên tạm thời quá tải. Tệp tài liệu của bạn vẫn bình thường — bạn hãy bấm Thử lại nhé.'
+            : 'Không thể đọc được nội dung từ tệp tài liệu này. Vui lòng kiểm tra xem tệp PDF/Word có bị hỏng hoặc bị khóa mật khẩu hay không.';
 
         setErrorMeta({
-          title: retryable ? 'Hệ thống đang tạm thời quá tải' : 'Không đọc được tệp PDF',
+          title: retryable ? 'Hệ thống đang tạm thời quá tải' : 'Không đọc được tệp tài liệu',
           detail: serverMsg,
           isRetryable: retryable,
         });
@@ -327,7 +413,7 @@ function UploadContent() {
       const msg = err instanceof Error ? err.message : String(err);
       console.error('Lỗi gọi API đọc đề:', msg);
       const detail =
-        'Kết nối tới máy chủ tạm thời bị gián đoạn. Tệp PDF của bạn vẫn an toàn — vui lòng bấm Thử lại ngay bên dưới.';
+        'Kết nối tới máy chủ tạm thời bị gián đoạn. Tệp tài liệu của bạn vẫn an toàn — vui lòng bấm Thử lại ngay bên dưới.';
       setErrorMeta({
         title: 'Kết nối tạm thời gián đoạn',
         detail,
@@ -341,11 +427,12 @@ function UploadContent() {
     }
   };
 
-  // Đọc bổ sung file PDF Đáp án ở Bước 3 và tự động ghép vào đề đang xem trước
+  // Đọc bổ sung file PDF/Word Đáp án ở Bước 3 và tự động ghép vào đề đang xem trước
   const handleSupplementAnswerFile = async (file: File) => {
     if (!parsedData) return;
-    if (!file.type.includes('pdf') && !file.name.toLowerCase().endsWith('.pdf')) {
-      setAnswerMergeNotice('Vui lòng chọn tệp đáp án định dạng .pdf.');
+    const err = validateUploadFile(file, 'tệp đáp án');
+    if (err) {
+      setAnswerMergeNotice(err);
       return;
     }
 
@@ -725,7 +812,7 @@ function UploadContent() {
               Upload & Bóc Tách Đề Thi Tuyển Sinh VB2
             </h1>
             <p className="text-xs sm:text-sm text-slate-600">
-              Hỗ trợ 4 mã đề chuyên ngành (CA1, CA2, CA3, CA4) với công nghệ AI đọc PDF & chuẩn hóa LaTeX tự động.
+              Hỗ trợ 4 mã đề chuyên ngành (CA1, CA2, CA3, CA4) — đọc trực tiếp tệp <strong>PDF &amp; Word (.docx, .doc)</strong>, chuẩn hóa công thức Toán tự động.
             </p>
           </div>
 
@@ -734,7 +821,7 @@ function UploadContent() {
               <span className="w-6 h-6 rounded-full bg-[#0f2d22] text-white flex items-center justify-center text-xs">
                 1
               </span>
-              <span>Chọn mã đề & Tải PDF</span>
+              <span>Chọn mã đề &amp; Tải PDF / Word</span>
             </div>
             <ArrowRight className="w-3.5 h-3.5 text-slate-300" />
             <div className={`flex items-center gap-2 font-bold ${isParsing ? 'text-[#0f2d22]' : 'text-slate-400'}`}>
@@ -906,24 +993,24 @@ function UploadContent() {
               <div className="p-4 bg-red-50 border-2 border-dashed border-red-300 rounded-2xl text-red-900 flex items-center gap-3">
                 <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
                 <span className="text-xs sm:text-sm font-bold">
-                  Khu vực tải file đang tạm khóa ({adClickCount}/{REQUIRED_UPLOAD_AD_CLICKS}). Vui lòng bấm vào liên kết tài trợ phía trên đủ {REQUIRED_UPLOAD_AD_CLICKS} lần để mở khóa tải file PDF!
+                  Khu vực tải file đang tạm khóa ({adClickCount}/{REQUIRED_UPLOAD_AD_CLICKS}). Vui lòng bấm vào liên kết tài trợ phía trên đủ {REQUIRED_UPLOAD_AD_CLICKS} lần để mở khóa tải file PDF / Word!
                 </span>
               </div>
             ) : !selectedCa && (
               <div className="p-4 bg-amber-50 border-2 border-dashed border-amber-300 rounded-2xl text-amber-900 flex items-center gap-3">
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
                 <span className="text-xs sm:text-sm font-bold">
-                  Khu vực tải file bị khóa. Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi tải file PDF lên!
+                  Khu vực tải file bị khóa. Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 trước khi tải tệp PDF / Word lên!
                 </span>
               </div>
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Dropzone 1: File PDF Đề thi chính thức (Bắt buộc) */}
+              {/* Dropzone 1: File PDF/Word Đề thi chính thức (Bắt buộc) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-700">
-                    File PDF Đề thi (Bắt buộc)
+                    File Đề thi — PDF hoặc Word (Bắt buộc)
                   </label>
                   {examFile && (
                     <button
@@ -941,7 +1028,11 @@ function UploadContent() {
                   onClick={() => {
                     if (!requireSmartlinkUnlock()) return;
                     if (!selectedCa) {
-                      alert('Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 ở trên trước khi chọn file tải lên!');
+                      void showAlert({
+                        title: 'Chưa chọn mã đề thi',
+                        message: 'Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 ở trên trước khi chọn file tải lên!',
+                        variant: 'warning',
+                      });
                       return;
                     }
                     fileInputRef.current?.click();
@@ -958,12 +1049,22 @@ function UploadContent() {
                     ref={fileInputRef}
                     type="file"
                     disabled={!selectedCa || !isUploadUnlocked}
-                    accept=".pdf,application/pdf"
+                    accept={ACCEPTED_DOC_ATTR}
                     onChange={(e) => {
                       if (!requireSmartlinkUnlock()) return;
                       if (e.target.files?.[0]) {
                         const file = e.target.files[0];
-                        checkMismatchedCa(file, selectedCa);
+                        const err = validateUploadFile(file, 'tệp đề thi');
+                        if (err) {
+                          void showAlert({
+                            title: 'Tệp không hợp lệ',
+                            message: err,
+                            variant: 'warning',
+                          });
+                          e.target.value = '';
+                          return;
+                        }
+                        void checkMismatchedCa(file, selectedCa);
                         setExamFile(file);
                       }
                     }}
@@ -973,15 +1074,28 @@ function UploadContent() {
                     <div className="w-10 h-10 rounded-full bg-slate-200 text-[#0f2d22] mx-auto flex items-center justify-center">
                       <FileText className="w-5 h-5" />
                     </div>
-                    <p className="text-sm font-bold text-slate-800 line-clamp-1">
-                      {!isUploadUnlocked
-                        ? `Đang khóa (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS} lượt bấm)`
-                        : !selectedCa
-                        ? 'Chưa chọn loại đề thi'
-                        : examFile
-                        ? examFile.name
-                        : `Kéo thả PDF đề thi ${selectedCa}`}
-                    </p>
+                    <div className="flex items-center justify-center gap-1.5">
+                      {examFile && (
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-md shrink-0 ${
+                            getFileFormatBadge(examFile.name) === 'WORD'
+                              ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                              : 'bg-red-100 text-red-800 border border-red-200'
+                          }`}
+                        >
+                          {getFileFormatBadge(examFile.name)}
+                        </span>
+                      )}
+                      <p className="text-sm font-bold text-slate-800 line-clamp-1">
+                        {!isUploadUnlocked
+                          ? `Đang khóa (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS} lượt bấm)`
+                          : !selectedCa
+                          ? 'Chưa chọn loại đề thi'
+                          : examFile
+                          ? examFile.name
+                          : `Kéo thả PDF / Word đề thi ${selectedCa}`}
+                      </p>
+                    </div>
                     <p className="text-[11px] text-slate-500">
                       {!isUploadUnlocked
                         ? 'Bấm mở liên kết tài trợ 2 lần ở khung phía trên để mở khóa'
@@ -989,17 +1103,17 @@ function UploadContent() {
                         ? 'Bấm chọn 1 mã đề (CA1, CA2, CA3, CA4) ở Bước 1 để mở khóa vùng upload'
                         : examFile
                         ? `${(examFile.size / 1024 / 1024).toFixed(2)} MB • Nhấp để đổi`
-                        : 'File .pdf tối đa 30MB (đọc cả công thức LaTeX & ma trận)'}
+                        : `Nhận .pdf, .docx, .doc dưới ${MAX_UPLOAD_SIZE_MB}MB (đọc cả công thức Toán & ma trận)`}
                     </p>
                   </div>
                 </div>
               </div>
 
-              {/* Dropzone 2: File PDF Đáp án & Thang điểm (Tuỳ chọn) */}
+              {/* Dropzone 2: File PDF/Word Đáp án & Thang điểm (Tuỳ chọn) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-700">
-                    File PDF Đáp án & Hướng dẫn (Tuỳ chọn)
+                    File Đáp án — PDF hoặc Word (Tuỳ chọn)
                   </label>
                   {answerFile && (
                     <button
@@ -1017,7 +1131,11 @@ function UploadContent() {
                   onClick={() => {
                     if (!requireSmartlinkUnlock()) return;
                     if (!selectedCa) {
-                      alert('Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 ở trên trước khi chọn file đáp án!');
+                      void showAlert({
+                        title: 'Chưa chọn mã đề thi',
+                        message: 'Vui lòng bấm chọn loại đề thi (CA1, CA2, CA3 hoặc CA4) ở Bước 1 ở trên trước khi chọn file đáp án!',
+                        variant: 'warning',
+                      });
                       return;
                     }
                     answerFileInputRef.current?.click();
@@ -1034,11 +1152,21 @@ function UploadContent() {
                     ref={answerFileInputRef}
                     type="file"
                     disabled={!selectedCa || !isUploadUnlocked}
-                    accept=".pdf,application/pdf"
+                    accept={ACCEPTED_DOC_ATTR}
                     onChange={(e) => {
                       if (!requireSmartlinkUnlock()) return;
                       if (e.target.files?.[0]) {
                         const file = e.target.files[0];
+                        const err = validateUploadFile(file, 'tệp đáp án');
+                        if (err) {
+                          void showAlert({
+                            title: 'Tệp đáp án không hợp lệ',
+                            message: err,
+                            variant: 'warning',
+                          });
+                          e.target.value = '';
+                          return;
+                        }
                         setAnswerFile(file);
                       }
                     }}
@@ -1048,15 +1176,28 @@ function UploadContent() {
                     <div className="w-10 h-10 rounded-full bg-slate-200 text-blue-700 mx-auto flex items-center justify-center">
                       <FileCheck className="w-5 h-5" />
                     </div>
-                    <p className="text-sm font-bold text-slate-800 line-clamp-1">
-                      {!isUploadUnlocked
-                        ? `Đang khóa (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS} lượt bấm)`
-                        : !selectedCa
-                        ? 'Chưa chọn loại đề thi'
-                        : answerFile
-                        ? answerFile.name
-                        : 'Đính kèm PDF đáp án (nếu có)'}
-                    </p>
+                    <div className="flex items-center justify-center gap-1.5">
+                      {answerFile && (
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-md shrink-0 ${
+                            getFileFormatBadge(answerFile.name) === 'WORD'
+                              ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                              : 'bg-red-100 text-red-800 border border-red-200'
+                          }`}
+                        >
+                          {getFileFormatBadge(answerFile.name)}
+                        </span>
+                      )}
+                      <p className="text-sm font-bold text-slate-800 line-clamp-1">
+                        {!isUploadUnlocked
+                          ? `Đang khóa (${adClickCount}/${REQUIRED_UPLOAD_AD_CLICKS} lượt bấm)`
+                          : !selectedCa
+                          ? 'Chưa chọn loại đề thi'
+                          : answerFile
+                          ? answerFile.name
+                          : 'Đính kèm PDF / Word đáp án (nếu có)'}
+                      </p>
+                    </div>
                     <p className="text-[11px] text-slate-500">
                       {!isUploadUnlocked
                         ? 'Bấm mở liên kết tài trợ 2 lần ở khung phía trên để mở khóa'
@@ -1064,7 +1205,7 @@ function UploadContent() {
                         ? 'Bấm chọn mã đề ở Bước 1 để mở khóa'
                         : answerFile
                         ? `${(answerFile.size / 1024 / 1024).toFixed(2)} MB • Nhấp để đổi`
-                        : 'AI tự động trích xuất đáp án A-D & rubric tự luận'}
+                        : `Nhận .pdf, .docx, .doc dưới ${MAX_UPLOAD_SIZE_MB}MB • Tự động trích xuất đáp án`}
                     </p>
                   </div>
                 </div>
@@ -1255,7 +1396,7 @@ function UploadContent() {
               </button>
 
               <p className="text-[11px] text-slate-400 text-center leading-normal">
-                Quá trình xử lý kéo dài từ 20 đến 45 giây tuỳ độ dài file PDF.
+                Quá trình xử lý kéo dài từ 20 đến 45 giây tuỳ độ dài tệp tài liệu.
               </p>
             </div>
           </div>
@@ -1281,7 +1422,7 @@ function UploadContent() {
                 <input
                   ref={supplementAnswerInputRef}
                   type="file"
-                  accept=".pdf,application/pdf"
+                  accept={ACCEPTED_DOC_ATTR}
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
@@ -1305,7 +1446,7 @@ function UploadContent() {
                   ) : (
                     <>
                       <FileCheck className="w-4 h-4 text-blue-700" />
-                      <span>Đọc bổ sung PDF Đáp án</span>
+                      <span>Đọc bổ sung file Đáp án</span>
                     </>
                   )}
                 </button>
@@ -1414,8 +1555,8 @@ function UploadContent() {
                     <p className="text-xs text-amber-800 leading-relaxed">
                       {answerFile
                         ? `File đáp án bóc tách chưa nhận diện đủ toàn bộ các câu trong đề.`
-                        : `Bạn chưa đính kèm file PDF đáp án.`}
-                      {' '}Bạn có thể bấm <strong>Đọc bổ sung PDF Đáp án</strong> hoặc dán/chọn nhanh ở <strong>Bảng Đáp Án Đề Thi</strong> bên dưới để hoàn tất lưu đề thi.
+                        : `Bạn chưa đính kèm tệp đáp án PDF / Word.`}
+                      {' '}Bạn có thể bấm <strong>Đọc bổ sung file Đáp án</strong> hoặc dán/chọn nhanh ở <strong>Bảng Đáp Án Đề Thi</strong> bên dưới để hoàn tất lưu đề thi.
                     </p>
                   </div>
                 </div>
@@ -1430,7 +1571,7 @@ function UploadContent() {
                   ) : (
                     <FileCheck className="w-3.5 h-3.5" />
                   )}
-                  <span>Tải PDF Đáp án ngay</span>
+                  <span>Tải file Đáp án ngay</span>
                 </button>
               </div>
             )}
@@ -1440,7 +1581,7 @@ function UploadContent() {
                 <div className="flex items-center gap-2.5">
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                   <span className="text-xs sm:text-sm font-medium">
-                    Đã hoàn thành 100% đáp án cho toàn bộ {parsedData.questions?.length || 50} câu hỏi. Khi bấm <strong>"Lưu Ngân hàng Đề"</strong>, hệ thống sẽ tự động lưu trữ tệp PDF và đưa đề thi vào kho đề của bạn.
+                    Đã hoàn thành 100% đáp án cho toàn bộ {parsedData.questions?.length || 50} câu hỏi. Khi bấm <strong>&quot;Lưu Ngân hàng Đề&quot;</strong>, hệ thống sẽ tự động lưu trữ tệp đề thi và đưa đề thi vào kho đề của bạn.
                   </span>
                 </div>
                 <button
@@ -1463,7 +1604,7 @@ function UploadContent() {
                       <span className="font-extrabold text-emerald-950 text-base block">
                         {lastUpdatedTime
                           ? `Đã cập nhật nội dung đề thi thành công (lúc ${lastUpdatedTime})!`
-                          : 'Đề thi & Tệp PDF đã được lưu trữ thành công!'}
+                          : 'Đề thi & Tệp tài liệu đã được lưu trữ thành công!'}
                       </span>
                       <span className="text-xs text-emerald-800">
                         Mã đề: <strong>{savedExamId}</strong> &bull; Tài khoản:{' '}
@@ -1510,7 +1651,7 @@ function UploadContent() {
                     <div className="flex items-center gap-2 text-emerald-900">
                       <Cloud className="w-4 h-4 text-emerald-700" />
                       <span>
-                        Tệp PDF gốc đã được lưu an toàn trên hệ thống. Mọi chỉnh sửa nội dung sẽ <strong>chỉ cập nhật dữ liệu đề thi mà không tải lại tệp PDF cũ</strong>.
+                        Tệp tài liệu gốc đã được lưu an toàn trên hệ thống. Mọi chỉnh sửa nội dung sẽ <strong>chỉ cập nhật dữ liệu đề thi mà không tải lại tệp cũ</strong>.
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
@@ -1522,7 +1663,16 @@ function UploadContent() {
                           className="font-bold text-emerald-800 hover:text-emerald-950 underline flex items-center gap-1"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Xem tệp PDF Đề thi gốc</span>
+                          <span>
+                            {getFileFormatBadge(
+                              uploadedB2Files?.examPdfName ||
+                                parsedData.pdfFileName ||
+                                uploadedB2Files?.examPdfUrl ||
+                                parsedData.pdfFileUrl
+                            ) === 'WORD'
+                              ? 'Tải tệp Word Đề thi gốc'
+                              : 'Xem tệp PDF Đề thi gốc'}
+                          </span>
                         </a>
                       )}
                       {(uploadedB2Files?.answerPdfUrl || parsedData.answerPdfFileUrl) && (
@@ -1533,7 +1683,16 @@ function UploadContent() {
                           className="font-bold text-blue-800 hover:text-blue-950 underline flex items-center gap-1"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Xem tệp PDF Đáp án gốc</span>
+                          <span>
+                            {getFileFormatBadge(
+                              uploadedB2Files?.answerPdfName ||
+                                parsedData.answerPdfFileName ||
+                                uploadedB2Files?.answerPdfUrl ||
+                                parsedData.answerPdfFileUrl
+                            ) === 'WORD'
+                              ? 'Tải tệp Word Đáp án gốc'
+                              : 'Xem tệp PDF Đáp án gốc'}
+                          </span>
                         </a>
                       )}
                     </div>

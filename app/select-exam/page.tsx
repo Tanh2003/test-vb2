@@ -35,6 +35,7 @@ interface ExamItem {
   ownerName?: string;
   isPublic?: boolean;
   pdfFileUrl?: string;
+  pdfFileName?: string;
   answerPdfFileUrl?: string;
 }
 
@@ -464,24 +465,28 @@ export default function SelectExamPage() {
                       </div>
                     </div>
 
-                    {/* Liên kết file PDF trên Backblaze B2 nếu có */}
-                    {exam.pdfFileUrl && (
-                      <div className="pt-2 flex items-center justify-between text-[11px] text-emerald-800 bg-emerald-50/70 p-2 rounded-xl border border-emerald-100">
-                        <span className="flex items-center gap-1 font-semibold text-emerald-950">
-                          <Cloud className="w-3.5 h-3.5 text-emerald-700" /> Tệp PDF đề thi gốc
-                        </span>
-                        <a
-                          href={exam.pdfFileUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-bold text-emerald-700 hover:text-emerald-900 underline flex items-center gap-1"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          <span>Xem PDF</span>
-                        </a>
-                      </div>
-                    )}
+                    {/* Liên kết file đề thi gốc (PDF hoặc Word) */}
+                    {exam.pdfFileUrl && (() => {
+                      const isWord = /\.(docx?)(\?|$)/i.test(exam.pdfFileName || exam.pdfFileUrl);
+                      return (
+                        <div className="pt-2 flex items-center justify-between text-[11px] text-emerald-800 bg-emerald-50/70 p-2 rounded-xl border border-emerald-100">
+                          <span className="flex items-center gap-1 font-semibold text-emerald-950">
+                            <Cloud className="w-3.5 h-3.5 text-emerald-700" />{' '}
+                            {isWord ? 'Tệp Word đề thi gốc' : 'Tệp PDF đề thi gốc'}
+                          </span>
+                          <a
+                            href={exam.pdfFileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-bold text-emerald-700 hover:text-emerald-900 underline flex items-center gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>{isWord ? 'Tải Word' : 'Xem PDF'}</span>
+                          </a>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {draftMap[exam.id] ? (

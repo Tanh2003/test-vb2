@@ -5,11 +5,13 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import GoogleLoginButton from '@/components/GoogleLoginButton';
+import { useDialog } from '@/components/common/DialogProvider';
 import { Loader2, Eye, EyeOff } from 'lucide-react';
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { showAlert } = useDialog();
   const redirectUrl = searchParams.get('redirect') || searchParams.get('callbackUrl') || '/';
 
   const [account, setAccount] = useState('');
@@ -170,7 +172,15 @@ function LoginForm() {
               <div className="flex justify-end mt-2">
                 <button
                   type="button"
-                  onClick={() => alert('Vui lòng liên hệ Hội đồng tuyển sinh để khôi phục mật khẩu.')}
+                  onClick={() =>
+                    void showAlert({
+                      title: 'Khôi phục mật khẩu',
+                      message:
+                        'Vui lòng liên hệ Hội đồng tuyển sinh để được hỗ trợ khôi phục mật khẩu.',
+                      variant: 'info',
+                      confirmText: 'Đã hiểu',
+                    })
+                  }
                   className="text-xs font-semibold text-[#0f2d22] hover:underline cursor-pointer"
                 >
                   Quên mật khẩu?

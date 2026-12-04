@@ -175,13 +175,37 @@ async function invokeModelOnce<T>(
   }
 }
 
+const MAX_UPLOAD_SIZE_BYTES = 2 * 1024 * 1024;
+
+const SUPPORTED_DOC_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/msword',
+]);
+
+function resolveDocumentMimeType(fileName: string, rawType?: string): string | null {
+  const lower = (fileName || '').toLowerCase().trim();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.docx')) {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  }
+  if (lower.endsWith('.doc')) return 'application/msword';
+
+  const normalizedType = (rawType || '').toLowerCase().split(';')[0].trim();
+  if (SUPPORTED_DOC_MIME_TYPES.has(normalizedType)) {
+    return normalizedType;
+  }
+  return null;
+}
+
 // Hàm gọi Gemini an toàn với cơ chế nạp inlineData siêu tốc (<15MB) hoặc Gemini File API (>15MB),
-// cấu hình thinkingLevel chuẩn xác theo từng model và 2 đợt dự phòng chống quá tải.
+// hỗ trợ PDF & Microsoft Word (.docx, .doc), cấu hình thinkingLevel chuẩn xác theo từng model và 2 đợt dự phòng chống quá tải.
 async function callGeminiPdf<T>(
   fileInput: Blob | File | Buffer,
   prompt: string,
   schema: object,
-  displayName = 'exam_document.pdf'
+  displayName = 'exam_document.pdf',
+  mimeType = 'application/pdf'
 ): Promise<GeminiCallResult<T>> {
   const geminiClients = getGeminiClients();
   if (geminiClients.length === 0) {
@@ -210,26 +234,28 @@ async function callGeminiPdf<T>(
   let fileDataPart: any = null;
   let uploadedFileName: string | null = null;
 
+  const docKindLabel = mimeType === 'application/pdf' ? 'PDF' : 'Word';
+
   try {
     if (isSmallFile) {
       console.log(
-        `[Gemini API] Tệp PDF ${(buffer.length / 1024).toFixed(1)}KB: Nạp inlineData trực tiếp (bỏ qua File API).`
+        `[Gemini API] Tệp ${docKindLabel} ${(buffer.length / 1024).toFixed(1)}KB: Nạp inlineData trực tiếp (bỏ qua File API).`
       );
       fileDataPart = {
         inlineData: {
           data: buffer.toString('base64'),
-          mimeType: 'application/pdf',
+          mimeType,
         },
       };
     } else {
       console.log(
-        `[Gemini File API] Tệp PDF lớn (${(buffer.length / 1024 / 1024).toFixed(1)}MB): Tải lên Gemini File API: ${displayName}...`
+        `[Gemini File API] Tệp ${docKindLabel} lớn (${(buffer.length / 1024 / 1024).toFixed(1)}MB): Tải lên Gemini File API: ${displayName}...`
       );
-      const blob = new Blob([new Uint8Array(buffer)], { type: 'application/pdf' });
+      const blob = new Blob([new Uint8Array(buffer)], { type: mimeType });
       const uploadedFile = await primaryClient.files.upload({
         file: blob,
         config: {
-          mimeType: 'application/pdf',
+          mimeType,
           displayName,
         },
       });
@@ -263,7 +289,7 @@ async function callGeminiPdf<T>(
       fileDataPart = {
         fileData: {
           fileUri,
-          mimeType: 'application/pdf',
+          mimeType,
         },
       };
     }
@@ -442,7 +468,7 @@ function buildFriendlyErrorResponse(reason: GeminiFailureReason) {
         errorCode: 'INVALID_PDF',
         retryable: false,
         error:
-          'Không đọc được nội dung từ tệp PDF này. Vui lòng kiểm tra xem tệp có bị đặt mật khẩu, bị lỗi hoặc là trang trắng hay không.',
+          'Không đọc được nội dung từ tệp tài liệu này. Vui lòng kiểm tra xem tệp PDF/Word có bị đặt mật khẩu, bị lỗi hoặc là trang trắng hay không.',
       };
     default:
       return {
@@ -476,12 +502,35 @@ export async function POST(req: NextRequest) {
     const customTitle = (formData.get('examTitle') as string) || '';
     const durationMinutes = parseInt((formData.get('durationMinutes') as string) || '150', 10);
 
-    // Chế độ chỉ đọc file PDF Đáp án (dùng để ghép bổ sung ở Bước 3)
+    // Chế độ chỉ đọc file PDF/Word Đáp án (dùng để ghép bổ sung ở Bước 3)
     if (mode === 'answer_only') {
       if (!answerFile || answerFile.size === 0) {
         return NextResponse.json(
           {
-            error: 'Tệp PDF đáp án bị rỗng hoặc chưa được tải lên. Vui lòng chọn tệp PDF hợp lệ.',
+            error: 'Tệp đáp án bị rỗng hoặc chưa được tải lên. Vui lòng chọn tệp PDF hoặc Word hợp lệ.',
+            errorCode: 'INVALID_PDF',
+            retryable: false,
+          },
+          { status: 400 }
+        );
+      }
+
+      if (answerFile.size > MAX_UPLOAD_SIZE_BYTES) {
+        return NextResponse.json(
+          {
+            error: 'Dung lượng tệp đáp án vượt quá giới hạn tối đa 2MB. Vui lòng nén tệp nhỏ hơn 2MB rồi thử lại.',
+            errorCode: 'FILE_TOO_LARGE',
+            retryable: false,
+          },
+          { status: 413 }
+        );
+      }
+
+      const answerMimeType = resolveDocumentMimeType(answerFile.name, answerFile.type);
+      if (!answerMimeType) {
+        return NextResponse.json(
+          {
+            error: 'Định dạng tệp đáp án chưa được hỗ trợ. Vui lòng chọn tệp PDF (.pdf) hoặc Word (.docx, .doc).',
             errorCode: 'INVALID_PDF',
             retryable: false,
           },
@@ -493,7 +542,8 @@ export async function POST(req: NextRequest) {
         answerFile,
         `${ANSWER_KEY_PROMPT}\nMã đề tương ứng: ${chosenCode}.`,
         ANSWER_KEY_RESPONSE_SCHEMA,
-        answerFile.name || `answer_${chosenCode}.pdf`
+        answerFile.name || `answer_${chosenCode}.pdf`,
+        answerMimeType
       );
 
       if (!answerRes.data) {
@@ -528,12 +578,60 @@ export async function POST(req: NextRequest) {
     if (!examFile || examFile.size === 0) {
       return NextResponse.json(
         {
-          error: 'Tệp PDF đề thi bị rỗng hoặc chưa được tải lên. Vui lòng chọn lại tệp PDF hợp lệ.',
+          error: 'Tệp đề thi bị rỗng hoặc chưa được tải lên. Vui lòng chọn lại tệp PDF hoặc Word hợp lệ.',
           errorCode: 'INVALID_PDF',
           retryable: false,
         },
         { status: 400 }
       );
+    }
+
+    if (examFile.size > MAX_UPLOAD_SIZE_BYTES) {
+      return NextResponse.json(
+        {
+          error: 'Dung lượng tệp đề thi vượt quá giới hạn tối đa 2MB. Vui lòng nén tệp nhỏ hơn 2MB rồi tải lên lại.',
+          errorCode: 'FILE_TOO_LARGE',
+          retryable: false,
+        },
+        { status: 413 }
+      );
+    }
+
+    const examMimeType = resolveDocumentMimeType(examFile.name, examFile.type);
+    if (!examMimeType) {
+      return NextResponse.json(
+        {
+          error: 'Định dạng tệp đề thi chưa được hỗ trợ. Vui lòng chọn tệp PDF (.pdf) hoặc Word (.docx, .doc).',
+          errorCode: 'INVALID_PDF',
+          retryable: false,
+        },
+        { status: 400 }
+      );
+    }
+
+    let answerMimeType: string | null = null;
+    if (answerFile && answerFile.size > 0) {
+      if (answerFile.size > MAX_UPLOAD_SIZE_BYTES) {
+        return NextResponse.json(
+          {
+            error: 'Dung lượng tệp đáp án vượt quá giới hạn tối đa 2MB. Vui lòng nén tệp nhỏ hơn 2MB rồi tải lên lại.',
+            errorCode: 'FILE_TOO_LARGE',
+            retryable: false,
+          },
+          { status: 413 }
+        );
+      }
+      answerMimeType = resolveDocumentMimeType(answerFile.name, answerFile.type);
+      if (!answerMimeType) {
+        return NextResponse.json(
+          {
+            error: 'Định dạng tệp đáp án chưa được hỗ trợ. Vui lòng chọn tệp PDF (.pdf) hoặc Word (.docx, .doc).',
+            errorCode: 'INVALID_PDF',
+            retryable: false,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     // 0. Xác thực tài khoản người dùng từ Session Cookie hoặc FormData
@@ -557,24 +655,27 @@ export async function POST(req: NextRequest) {
     const isPublicParam = formData.get('isPublic') === 'true';
     const finalOwnerId = sessionUid || formOwnerId || 'anonymous';
 
-    // 1. Bóc tách song song PDF Đề thi và PDF Đáp án (lệch pha 350ms để giảm tổng thời gian chờ trên Vercel)
+    // 1. Bóc tách song song Đề thi và Đáp án (PDF hoặc Word, lệch pha 350ms để giảm tổng thời gian chờ)
     const examTask = callGeminiPdf<ExtractedExam>(
       examFile,
       `${EXAM_PROMPT}\nLƯU Ý: Đây là đề thi tuyển sinh Văn bằng 2 CAND mã đề ${chosenCode} (${PAPER_META[chosenCode]?.subject || ''}). Hãy bóc tách chuẩn xác.`,
       EXAM_RESPONSE_SCHEMA,
-      examFile.name || `exam_${chosenCode}.pdf`
+      examFile.name || `exam_${chosenCode}.pdf`,
+      examMimeType
     );
 
-    const answerTask: Promise<GeminiCallResult<ExtractedAnswerKey> | null> = answerFile && answerFile.size > 0
-      ? new Promise((resolve) => setTimeout(resolve, 350)).then(() =>
-          callGeminiPdf<ExtractedAnswerKey>(
-            answerFile,
-            `${ANSWER_KEY_PROMPT}\nMã đề tương ứng: ${chosenCode}.`,
-            ANSWER_KEY_RESPONSE_SCHEMA,
-            answerFile.name || `answer_${chosenCode}.pdf`
+    const answerTask: Promise<GeminiCallResult<ExtractedAnswerKey> | null> =
+      answerFile && answerFile.size > 0 && answerMimeType
+        ? new Promise((resolve) => setTimeout(resolve, 350)).then(() =>
+            callGeminiPdf<ExtractedAnswerKey>(
+              answerFile,
+              `${ANSWER_KEY_PROMPT}\nMã đề tương ứng: ${chosenCode}.`,
+              ANSWER_KEY_RESPONSE_SCHEMA,
+              answerFile.name || `answer_${chosenCode}.pdf`,
+              answerMimeType
+            )
           )
-        )
-      : Promise.resolve(null);
+        : Promise.resolve(null);
 
     const [examRes, answerRes] = await Promise.all([examTask, answerTask]);
 

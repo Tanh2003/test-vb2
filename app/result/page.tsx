@@ -30,6 +30,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import MathText from '@/components/common/MathText';
+import { useDialog } from '@/components/common/DialogProvider';
 import { SubmissionResult, SubmissionDetail, PaperCode, PAPER_META } from '@/types/exam';
 
 function formatSeconds(sec: number) {
@@ -71,6 +72,7 @@ function getPaperCodeBadge(code: PaperCode) {
 function ResultContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { showConfirm } = useDialog();
   const submissionId = searchParams.get('id');
 
   // Chế độ xem: 'list' (danh sách các đề đã làm) hoặc 'detail' (xem chi tiết 1 bài thi)
@@ -210,7 +212,13 @@ function ResultContent() {
   // Xoá bài thi khỏi hệ thống & LocalStorage
   const handleDeleteSubmission = async (sub: SubmissionResult, e: React.MouseEvent) => {
     e.stopPropagation();
-    const ok = confirm(`Bạn có chắc chắn muốn xoá kết quả bài thi "${sub.examTitle}" khỏi lịch sử thi không?`);
+    const ok = await showConfirm({
+      title: 'Xác nhận xoá kết quả',
+      message: `Bạn có chắc chắn muốn xoá kết quả bài thi "${sub.examTitle}" khỏi lịch sử thi không?`,
+      variant: 'danger',
+      confirmText: 'Xoá kết quả',
+      cancelText: 'Huỷ bỏ',
+    });
     if (!ok) return;
 
     try {

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import MathText from '@/components/common/MathText';
 import SmartlinkExamGate from '@/components/ads/SmartlinkExamGate';
+import { useDialog } from '@/components/common/DialogProvider';
 import {
   PaperCode,
   PAPER_META,
@@ -126,6 +127,7 @@ function evaluateShortNumeric(userAns: string, correctAns: string): boolean {
 function ExamContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { showConfirm } = useDialog();
   const examId = searchParams.get('id');
   const caParam = (searchParams.get('ca')?.toUpperCase() as PaperCode) || 'CA1';
   const attemptParam = searchParams.get('attempt') || '';
@@ -751,8 +753,15 @@ function ExamContent() {
     }));
   };
 
-  const handleResetDraft = () => {
-    if (!confirm('Bạn muốn xoá bài làm hiện tại và làm lại đề từ đầu?')) return;
+  const handleResetDraft = async () => {
+    const confirmed = await showConfirm({
+      title: 'Làm lại đề từ đầu?',
+      message: 'Toàn bộ bài làm hiện tại sẽ bị xoá và đồng hồ tính lại từ đầu. Bạn có chắc chắn muốn tiếp tục?',
+      variant: 'warning',
+      confirmText: 'Xoá & Làm lại',
+      cancelText: 'Tiếp tục làm bài',
+    });
+    if (!confirmed) return;
     try {
       if (activeDraftKeyRef.current) localStorage.removeItem(activeDraftKeyRef.current);
       localStorage.removeItem(`exam_draft_${examId || paperCode}_guest`);

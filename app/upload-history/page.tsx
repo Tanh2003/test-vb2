@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { PAPER_META, PaperCode } from '@/types/exam';
 import Header from '@/components/common/Header';
+import { useDialog } from '@/components/common/DialogProvider';
 
 interface CandidateInfo {
   uid?: string;
@@ -78,6 +79,7 @@ interface UploadedExamItem {
 
 function UploadHistoryContent() {
   const router = useRouter();
+  const { showAlert, showConfirm } = useDialog();
   const [exams, setExams] = useState<UploadedExamItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [candidate, setCandidate] = useState<CandidateInfo | null>(null);
@@ -144,11 +146,15 @@ function UploadHistoryContent() {
     fetchUploadedExams();
   }, [fetchUploadedExams]);
 
-  // Xoá đề thi trực tiếp trên Firebase
+  // Xoá đề thi trực tiếp trên hệ thống
   const handleDeleteExam = async (exam: UploadedExamItem) => {
-    const confirmDelete = confirm(
-      `Bạn có chắc chắn muốn xoá đề thi "${exam.title || exam.id}" khỏi kho đề thi của bạn không?\n\nHành động này không thể hoàn tác.`
-    );
+    const confirmDelete = await showConfirm({
+      title: 'Xác nhận xoá đề thi',
+      message: `Bạn có chắc chắn muốn xoá đề thi "${exam.title || exam.id}" khỏi kho đề thi của bạn không?\n\nHành động này không thể hoàn tác.`,
+      variant: 'danger',
+      confirmText: 'Xoá đề thi',
+      cancelText: 'Huỷ bỏ',
+    });
     if (!confirmDelete) return;
 
     setIsDeletingId(exam.id);
@@ -169,7 +175,12 @@ function UploadHistoryContent() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      alert(`Không thể xoá đề thi: ${msg}`);
+      await showAlert({
+        title: 'Không thể xoá đề thi',
+        message: msg,
+        variant: 'danger',
+        confirmText: 'Đóng',
+      });
     } finally {
       setIsDeletingId(null);
     }
@@ -468,20 +479,24 @@ function UploadHistoryContent() {
 
                         {/* Trạng thái lưu trữ tệp đề thi */}
                         <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
-                          {exam.pdfFileUrl ? (
-                            <span className="inline-flex items-center gap-1 text-teal-800 bg-teal-50 px-2.5 py-0.5 rounded-lg border border-teal-200 font-medium">
-                              <Cloud className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                              <span>
-                                Tệp PDF gốc đã lưu an toàn ({exam.pdfFileName || 'exam.pdf'})
+                          {exam.pdfFileUrl ? (() => {
+                            const isWord = /\.(docx?)(\?|$)/i.test(exam.pdfFileName || exam.pdfFileUrl);
+                            return (
+                              <span className="inline-flex items-center gap-1 text-teal-800 bg-teal-50 px-2.5 py-0.5 rounded-lg border border-teal-200 font-medium">
+                                <Cloud className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                                <span>
+                                  {isWord ? 'Tệp Word gốc đã lưu an toàn' : 'Tệp PDF gốc đã lưu an toàn'} (
+                                  {exam.pdfFileName || (isWord ? 'exam.docx' : 'exam.pdf')})
+                                </span>
                               </span>
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 italic">Chưa có tệp PDF đính kèm</span>
+                            );
+                          })() : (
+                            <span className="text-slate-400 italic">Chưa có tệp đề đính kèm</span>
                           )}
                           {exam.answerPdfFileUrl && (
                             <span className="inline-flex items-center gap-1 text-blue-800 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200 font-medium">
                               <CheckCircle2 className="w-3 h-3 text-blue-600" />
-                              <span>Có PDF đáp án</span>
+                              <span>Có file đáp án</span>
                             </span>
                           )}
                         </div>
@@ -490,19 +505,22 @@ function UploadHistoryContent() {
 
                     {/* Nhóm nút hành động */}
                     <div className="flex flex-wrap items-center gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 shrink-0">
-                      {/* Nút Xem PDF trên B2 */}
-                      {exam.pdfFileUrl && (
-                        <a
-                          href={exam.pdfFileUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center gap-1 transition"
-                          title="Mở xem tệp PDF đề thi gốc"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 text-emerald-700" />
-                          <span>Xem PDF gốc</span>
-                        </a>
-                      )}
+                      {/* Nút Xem/Tải file gốc */}
+                      {exam.pdfFileUrl && (() => {
+                        const isWord = /\.(docx?)(\?|$)/i.test(exam.pdfFileName || exam.pdfFileUrl);
+                        return (
+                          <a
+                            href={exam.pdfFileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center gap-1 transition"
+                            title={isWord ? 'Tải tệp Word đề thi gốc' : 'Mở xem tệp PDF đề thi gốc'}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>{isWord ? 'Tải Word gốc' : 'Xem PDF gốc'}</span>
+                          </a>
+                        );
+                      })()}
 
                       {/* Nút Vào thi ngay */}
                       <button

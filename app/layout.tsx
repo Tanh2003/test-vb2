@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import DialogProvider from '@/components/common/DialogProvider';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://onthivb2.io.vn';
 
@@ -78,7 +79,7 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/apple-icon.png" />
       </head>
       <body className="min-h-full flex flex-col bg-[#f7f8f7] text-slate-800 font-sans antialiased">
-        {children}
+        <DialogProvider>{children}</DialogProvider>
       </body>
     </html>
   );

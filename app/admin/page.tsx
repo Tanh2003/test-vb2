@@ -30,6 +30,7 @@ import {
   Tag,
 } from 'lucide-react';
 import Header from '@/components/common/Header';
+import { useDialog } from '@/components/common/DialogProvider';
 import { PAPER_META, PaperCode } from '@/types/exam';
 import { BlogPost } from '@/app/api/blogs/route';
 
@@ -60,6 +61,7 @@ interface ExamItem {
 
 export default function AdminDashboardPage() {
   const router = useRouter();
+  const { showAlert, showConfirm } = useDialog();
   const [candidate, setCandidate] = useState<CandidateInfo | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
@@ -157,7 +159,14 @@ export default function AdminDashboardPage() {
       ? `Bạn có chắc muốn đặt đề thi "${exam.title}" thành CÔNG KHAI?\n\nTất cả thí sinh trên web đều sẽ thấy và làm được đề này mà không cần đăng nhập.`
       : `Chuyển đề thi "${exam.title}" về chế độ RIÊNG TƯ?\n\nChỉ tài khoản chủ sở hữu mới nhìn thấy.`;
 
-    if (!confirm(confirmMsg)) return;
+    const ok = await showConfirm({
+      title: nextPublic ? 'Công khai đề thi?' : 'Chuyển về riêng tư?',
+      message: confirmMsg,
+      variant: 'warning',
+      confirmText: nextPublic ? 'Đặt công khai' : 'Đặt riêng tư',
+      cancelText: 'Huỷ bỏ',
+    });
+    if (!ok) return;
 
     setTogglingExamId(exam.id);
     try {
@@ -177,11 +186,19 @@ export default function AdminDashboardPage() {
           )
         );
       } else {
-        alert('Không thể cập nhật trạng thái đề thi.');
+        await showAlert({
+          title: 'Lỗi cập nhật',
+          message: 'Không thể cập nhật trạng thái đề thi.',
+          variant: 'danger',
+        });
       }
     } catch (e) {
       console.error(e);
-      alert('Lỗi cập nhật đề thi.');
+      await showAlert({
+        title: 'Lỗi cập nhật',
+        message: 'Lỗi cập nhật đề thi.',
+        variant: 'danger',
+      });
     } finally {
       setTogglingExamId(null);
     }
@@ -189,7 +206,14 @@ export default function AdminDashboardPage() {
 
   // Thao tác: Xoá đề thi
   const handleDeleteExam = async (exam: ExamItem) => {
-    if (!confirm(`Xoá vĩnh viễn đề thi "${exam.title}"?`)) return;
+    const ok = await showConfirm({
+      title: 'Xoá vĩnh viễn đề thi?',
+      message: `Bạn có chắc muốn xoá vĩnh viễn đề thi "${exam.title}" không? Hành động này không thể hoàn tác.`,
+      variant: 'danger',
+      confirmText: 'Xoá vĩnh viễn',
+      cancelText: 'Huỷ bỏ',
+    });
+    if (!ok) return;
 
     try {
       const res = await fetch(`/api/exams?id=${encodeURIComponent(exam.id)}`, {
@@ -198,10 +222,18 @@ export default function AdminDashboardPage() {
       if (res.ok) {
         setExams((prev) => prev.filter((item) => item.id !== exam.id));
       } else {
-        alert('Xoá đề thi thất bại.');
+        await showAlert({
+          title: 'Không thể xoá đề thi',
+          message: 'Xoá đề thi thất bại.',
+          variant: 'danger',
+        });
       }
     } catch {
-      alert('Lỗi khi xoá đề thi.');
+      await showAlert({
+        title: 'Lỗi kết nối',
+        message: 'Lỗi khi xoá đề thi.',
+        variant: 'danger',
+      });
     }
   };
 
@@ -230,7 +262,11 @@ export default function AdminDashboardPage() {
   const handleSaveBlog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingBlog?.title || !editingBlog?.content) {
-      alert('Vui lòng nhập tiêu đề và nội dung bài viết!');
+      await showAlert({
+        title: 'Thiếu thông tin',
+        message: 'Vui lòng nhập tiêu đề và nội dung bài viết!',
+        variant: 'warning',
+      });
       return;
     }
 
@@ -262,7 +298,11 @@ export default function AdminDashboardPage() {
       setIsEditorOpen(false);
       setEditingBlog(null);
     } catch (err: any) {
-      alert(err.message || 'Lỗi khi lưu bài viết');
+      await showAlert({
+        title: 'Không thể lưu bài viết',
+        message: err.message || 'Lỗi khi lưu bài viết',
+        variant: 'danger',
+      });
     } finally {
       setIsSavingBlog(false);
     }
@@ -270,7 +310,14 @@ export default function AdminDashboardPage() {
 
   // Thao tác: Xoá bài viết Blog
   const handleDeleteBlog = async (post: BlogPost) => {
-    if (!confirm(`Bạn có chắc muốn xoá bài viết "${post.title}"?`)) return;
+    const ok = await showConfirm({
+      title: 'Xoá bài viết?',
+      message: `Bạn có chắc muốn xoá bài viết "${post.title}" không?`,
+      variant: 'danger',
+      confirmText: 'Xoá bài viết',
+      cancelText: 'Huỷ bỏ',
+    });
+    if (!ok) return;
 
     try {
       const res = await fetch(`/api/blogs?id=${encodeURIComponent(post.id)}`, {
@@ -279,10 +326,18 @@ export default function AdminDashboardPage() {
       if (res.ok) {
         setBlogs((prev) => prev.filter((p) => p.id !== post.id));
       } else {
-        alert('Không thể xoá bài viết.');
+        await showAlert({
+          title: 'Lỗi xoá bài viết',
+          message: 'Không thể xoá bài viết.',
+          variant: 'danger',
+        });
       }
     } catch {
-      alert('Lỗi kết nối khi xoá bài viết.');
+      await showAlert({
+        title: 'Lỗi kết nối',
+        message: 'Lỗi kết nối khi xoá bài viết.',
+        variant: 'danger',
+      });
     }
   };
 
