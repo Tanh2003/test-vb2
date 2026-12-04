@@ -278,7 +278,8 @@ export const ANSWER_KEY_RESPONSE_SCHEMA = obj({
   answers: arr(
     obj({
       number: num,
-      correctOption: { type: Type.STRING, enum: ['A', 'B', 'C', 'D', ''] },
+      // Lưu ý: Gemini KHÔNG chấp nhận chuỗi rỗng trong enum (HTTP 400) → dùng STRING thường, chuẩn hóa ở server.
+      correctOption: str,
       rawAnswer: str,
       explanation: str,
     }),
@@ -308,7 +309,7 @@ QUY TẮC:
 `;
 
 export const ANSWER_KEY_PROMPT = `
-Đọc PDF đáp án. Với mỗi câu: trắc nghiệm => correctOption (A-D); trả lời ngắn => rawAnswer ghi NGUYÊN VĂN (giữ dấu phẩy thập phân, đơn vị, dấu "-" giữa các chỗ trống). Có lời giải => explanation (LaTeX như đề). Có thang điểm/hướng dẫn chấm tự luận => essayRubric. Không bịa đáp án thiếu: để rỗng và ghi vào warnings.
+Đọc PDF đáp án. Với mỗi câu: trắc nghiệm => correctOption chỉ gồm 1 ký tự A, B, C hoặc D (câu không phải trắc nghiệm hoặc không có đáp án => chuỗi rỗng); trả lời ngắn => rawAnswer ghi NGUYÊN VĂN (giữ dấu phẩy thập phân, đơn vị, dấu "-" giữa các chỗ trống). Có lời giải => explanation (LaTeX như đề). Có thang điểm/hướng dẫn chấm tự luận => essayRubric. Không bịa đáp án thiếu: để rỗng và ghi vào warnings.
 `;
 
 export const GEMINI_MODEL = 'gemini-2.5-pro'; // đổi sang model Gemini bạn đang dùng

@@ -91,10 +91,8 @@ function classifyError(msg: string): {
   isTransient: boolean;
 } {
   const lower = msg.toLowerCase();
-  const isThinkingError =
-    lower.includes('thinking level') ||
-    lower.includes('thinkingconfig') ||
-    (lower.includes('400') && lower.includes('invalid_argument'));
+  // Chỉ coi là lỗi tham số suy nghĩ khi thông báo thật sự nhắc tới thinking (tránh nhầm với lỗi schema 400)
+  const isThinkingError = lower.includes('thinking level') || lower.includes('thinkingconfig');
 
   if (lower.includes('abort') || lower.includes('timeout')) {
     return { reason: 'TIMEOUT', isThinkingError: false, isTransient: true };
@@ -127,7 +125,8 @@ function classifyError(msg: string): {
   ) {
     return { reason: 'INVALID_PDF', isThinkingError: false, isTransient: false };
   }
-  return { reason: 'UNKNOWN', isThinkingError, isTransient: !isThinkingError };
+  const isBadRequest = lower.includes('400') || lower.includes('invalid_argument');
+  return { reason: 'UNKNOWN', isThinkingError, isTransient: !isThinkingError && !isBadRequest };
 }
 
 async function invokeModelOnce<T>(
@@ -537,15 +536,27 @@ export async function POST(req: NextRequest) {
 
     // Nếu người dùng có tải file đáp án nhưng file đáp án tạm thời quá tải, vẫn giữ nguyên đề thi đã bóc tách
     if (answerFile && answerFile.size > 0 && !extractedKey) {
+      const busy = ['OVERLOADED', 'QUOTA', 'TIMEOUT'].includes(answerRes?.reason || '');
       extractedExam.warnings = [
         ...(extractedExam.warnings || []),
-        'Hệ thống đã đọc xong Đề thi, tuy nhiên tệp Đáp án đính kèm đang tạm thời quá tải nên chưa trích xuất được tự động. Bạn có thể tự chọn nhanh đáp án ở Bảng Đáp Án bên dưới.',
+        busy
+          ? 'Hệ thống đã đọc xong Đề thi, tuy nhiên tệp Đáp án đang tạm thời quá tải nên chưa trích xuất được tự động. Bạn có thể bấm đọc lại hoặc tự chọn đáp án ở Bảng Đáp Án bên dưới.'
+          : 'Hệ thống đã đọc xong Đề thi nhưng chưa đọc được nội dung tệp Đáp án. Bạn có thể tự chọn đáp án ở Bảng Đáp Án bên dưới.',
       ];
     }
 
-    // Đảm bảo paperCode chuẩn xác
-    const paperCode = (extractedExam.paperCode?.toUpperCase().replace(/\s/g, '') || chosenCode) as PaperCode;
+    // Chuẩn hóa mã đề: model đôi khi trả "CA1-ĐỀ01" / "Mã CA1 Đề số 03" → chỉ lấy CA1..CA4, không có thì dùng mã người dùng đã chọn
+    const codeMatch = String(extractedExam.paperCode || '').toUpperCase().match(/CA\s*([1-4])/);
+    const paperCode = (codeMatch ? `CA${codeMatch[1]}` : chosenCode) as PaperCode;
     extractedExam.paperCode = paperCode;
+
+    // Chuẩn hóa đáp án trắc nghiệm của file đáp án: chỉ nhận A/B/C/D, còn lại để rỗng
+    if (extractedKey?.answers) {
+      for (const a of extractedKey.answers) {
+        const opt = String(a.correctOption || '').trim().toUpperCase().charAt(0);
+        a.correctOption = (['A', 'B', 'C', 'D'].includes(opt) ? opt : '') as typeof a.correctOption;
+      }
+    }
     if (customTitle) {
       extractedExam.examTitle = customTitle;
     }
