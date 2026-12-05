@@ -334,11 +334,10 @@ export default function HomePage() {
                   <button
                     key={tab}
                     onClick={() => setActiveCaTab(tab)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                      activeCaTab === tab
-                        ? 'bg-[#0f2d22] text-white shadow-xs'
-                        : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-                    }`}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${activeCaTab === tab
+                      ? 'bg-[#0f2d22] text-white shadow-xs'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
                   >
                     {tab === 'ALL' ? 'Tất cả' : tab}
                   </button>
@@ -657,8 +656,8 @@ export default function HomePage() {
                         {b.category === 'TIN_TUYEN_SINH'
                           ? 'Tin Tuyển Sinh'
                           : b.category === 'KINH_NGHIEM_THI'
-                          ? 'Kinh Nghiệm'
-                          : 'Quy Chế'}
+                            ? 'Kinh Nghiệm'
+                            : 'Quy Chế'}
                       </span>
                       <h3 className="font-extrabold text-sm text-slate-900 leading-snug line-clamp-2 hover:text-emerald-900">
                         <Link href={`/blog/${b.slug || b.id}`}>{b.title}</Link>

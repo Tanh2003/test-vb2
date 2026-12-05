@@ -122,7 +122,7 @@ export default function SelectExamPage() {
             break;
           }
         }
-      } catch {}
+      } catch { }
     }
     setDraftMap(nextDrafts);
   }, [exams, currentUserId]);
@@ -295,22 +295,20 @@ export default function SelectExamPage() {
               <span className="text-slate-500 font-semibold mr-1">Nguồn:</span>
               <button
                 onClick={() => setScopeFilter('ALL')}
-                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                  scopeFilter === 'ALL'
-                    ? 'bg-[#0f2d22] text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
+                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${scopeFilter === 'ALL'
+                  ? 'bg-[#0f2d22] text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
               >
                 Tất cả ({exams.length})
               </button>
               {currentUserId && (
                 <button
                   onClick={() => setScopeFilter('USER')}
-                  className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                    scopeFilter === 'USER'
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-                  }`}
+                  className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${scopeFilter === 'USER'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                    }`}
                 >
                   ⭐ Đề của bạn (
                   {
@@ -323,11 +321,10 @@ export default function SelectExamPage() {
               )}
               <button
                 onClick={() => setScopeFilter('SYSTEM')}
-                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                  scopeFilter === 'SYSTEM'
-                    ? 'bg-emerald-800 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
+                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${scopeFilter === 'SYSTEM'
+                  ? 'bg-emerald-800 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
               >
                 Đề chuẩn Bộ CA
               </button>
@@ -345,11 +342,10 @@ export default function SelectExamPage() {
               <button
                 key={tab}
                 onClick={() => setSelectedFilter(tab)}
-                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                  selectedFilter === tab
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
+                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${selectedFilter === tab
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
               >
                 {tab === 'ALL' ? 'Tất cả mã đề' : `${tab} - ${PAPER_META[tab]?.subject || ''}`}
               </button>
@@ -415,11 +411,10 @@ export default function SelectExamPage() {
               return (
                 <div
                   key={exam.id}
-                  className={`group bg-white border rounded-3xl p-6 flex flex-col justify-between transition-all duration-300 shadow-sm hover:shadow-md hover:-translate-y-1 ${
-                    isMyExam
-                      ? 'border-amber-300 ring-1 ring-amber-300/60'
-                      : 'border-slate-200/90 hover:border-emerald-700/50'
-                  }`}
+                  className={`group bg-white border rounded-3xl p-6 flex flex-col justify-between transition-all duration-300 shadow-sm hover:shadow-md hover:-translate-y-1 ${isMyExam
+                    ? 'border-amber-300 ring-1 ring-amber-300/60'
+                    : 'border-slate-200/90 hover:border-emerald-700/50'
+                    }`}
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-2">

@@ -31,6 +31,14 @@ export default function robots(): MetadataRoute.Robots {
     '/blog',
     '/blog/*',
     '/exam*',
+    '/favicon.ico',
+    '/favicon-*.png',
+    '/icon.png',
+    '/icon-*.png',
+    '/apple-icon.png',
+    '/logo.png',
+    '/og-image.png',
+    '/manifest.webmanifest',
   ];
 
   return {
