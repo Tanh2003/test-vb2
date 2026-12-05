@@ -41,6 +41,7 @@ export default function robots(): MetadataRoute.Robots {
     '/logo.png',
     '/og-image.png',
     '/manifest.webmanifest',
+    '/BingSiteAuth.xml',
   ];
 
   return {

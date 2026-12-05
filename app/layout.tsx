@@ -46,9 +46,11 @@ export const metadata: Metadata = {
     ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
       ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
       : {}),
-    ...(process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
-      ? { other: { 'msvalidate.01': process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION } }
-      : {}),
+    other: {
+      'msvalidate.01':
+        process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION ||
+        '03E068C38D73084D8BA3CEA633C2742B',
+    },
   },
   manifest: '/manifest.webmanifest',
   icons: {
