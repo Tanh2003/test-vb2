@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { cookies } from 'next/headers';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { PAPER_META, PaperCode } from '@/types/exam';
@@ -230,6 +231,10 @@ export async function POST(req: NextRequest) {
       console.warn('Lỗi Firestore:', fsErr);
     }
 
+    try {
+      revalidateTag('exams', 'max');
+    } catch {}
+
     return NextResponse.json({ success: true, id: examId, ownerId });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -289,6 +294,10 @@ export async function DELETE(req: NextRequest) {
     } catch (fsErr) {
       console.warn('Lỗi Firestore xoá đề:', fsErr);
     }
+
+    try {
+      revalidateTag('exams', 'max');
+    } catch {}
 
     return NextResponse.json({ success: true, id: examId });
   } catch (error: unknown) {

@@ -20,17 +20,19 @@ export default function robots(): MetadataRoute.Robots {
     '/register',
     '/signup',
     '/api/*',
-    '/_next/*',
   ];
 
   // Danh sách các trang CÔNG KHAI phục vụ SEO và người dùng chưa cần đăng nhập
   const allowedPaths = [
     '/',
     '/select-exam',
+    '/de-thi/*',
     '/about',
     '/blog',
     '/blog/*',
     '/exam*',
+    '/_next/static/*',
+    '/_next/image*',
     '/favicon.ico',
     '/favicon-*.png',
     '/icon.png',

@@ -7,23 +7,49 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://onthivb2.io.vn';
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'Cổng Thi Trực Tuyến Tuyển Sinh Văn Bằng 2 CAND',
+    default: 'Thi Online Văn Bằng 2 Công An Nhân Dân (CA1 – CA4) | onthivb2.io.vn',
     template: '%s | Thi Online VB2 CAND',
   },
   description:
-    'Hệ thống luyện thi trực tuyến tuyển sinh Văn bằng 2 Công an nhân dân chuẩn cấu trúc 4 mã đề CA1, CA2, CA3, CA4 của Bộ Công An.',
+    'Hệ thống luyện thi thử trực tuyến tuyển sinh Văn bằng 2 Công an nhân dân 2026 chuẩn 4 mã đề CA1 Toán cao cấp, CA2 Kinh tế vĩ mô, CA3 Triết học, CA4 Pháp luật.',
   keywords: [
     'Thi Văn bằng 2 Công an',
+    'ôn thi văn bằng 2 công an',
+    'thi thử văn bằng 2 cand',
     'VB2 CAND 2026',
-    'Đề thi CA1',
-    'Đề thi CA2',
-    'Đề thi CA3',
-    'Đề thi CA4',
-    'Bộ Công An',
-    'Luyện thi trực tuyến',
+    'đề thi ca1 toán cao cấp',
+    'đề thi ca2 kinh tế vĩ mô',
+    'đề thi ca3 triết học mác lênin',
+    'đề thi ca4 nhà nước và pháp luật',
+    'tự luận nghị luận xã hội vb2 cand',
+    'luyện thi trực tuyến bộ công an',
+    'onthivb2.io.vn',
   ],
   authors: [{ name: 'Hệ Thống Thi Online VB2 CAND' }],
   creator: 'Thi Online VB2 CAND',
+  category: 'education',
+  alternates: {
+    canonical: '/',
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+      'max-video-preview': -1,
+    },
+  },
+  verification: {
+    ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+      ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+      : {}),
+    ...(process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
+      ? { other: { 'msvalidate.01': process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION } }
+      : {}),
+  },
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
@@ -87,12 +113,40 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({
               '@context': 'https://schema.org',
-              '@type': 'WebSite',
-              name: 'Thi Online VB2',
-              alternateName: 'Thi Online VB2 CAND',
-              url: SITE_URL,
-              image: `${SITE_URL}/logo.png`,
-              logo: `${SITE_URL}/logo.png`,
+              '@graph': [
+                {
+                  '@type': 'WebSite',
+                  '@id': `${SITE_URL}/#website`,
+                  url: SITE_URL,
+                  name: 'Thi Online VB2',
+                  alternateName: 'Thi Online VB2 CAND',
+                  inLanguage: 'vi-VN',
+                  publisher: { '@id': `${SITE_URL}/#organization` },
+                  potentialAction: {
+                    '@type': 'SearchAction',
+                    target: {
+                      '@type': 'EntryPoint',
+                      urlTemplate: `${SITE_URL}/select-exam?q={search_term_string}`,
+                    },
+                    'query-input': 'required name=search_term_string',
+                  },
+                },
+                {
+                  '@type': 'EducationalOrganization',
+                  '@id': `${SITE_URL}/#organization`,
+                  name: 'Thi Online VB2 CAND',
+                  url: SITE_URL,
+                  logo: {
+                    '@type': 'ImageObject',
+                    url: `${SITE_URL}/logo.png`,
+                    width: 512,
+                    height: 512,
+                  },
+                  image: `${SITE_URL}/og-image.png`,
+                  description:
+                    'Hệ thống luyện thi thử trực tuyến tuyển sinh Văn bằng 2 Công an nhân dân chuẩn 4 mã đề CA1, CA2, CA3, CA4 của Bộ Công An.',
+                },
+              ],
             }),
           }}
         />

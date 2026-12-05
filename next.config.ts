@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  poweredByHeader: false,
+  images: {
+    formats: ['image/avif', 'image/webp'],
+  },
   allowedDevOrigins: ["10.204.36.69"],
   cacheComponents: true,
   partialPrefetching: true,

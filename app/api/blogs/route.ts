@@ -1,125 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { adminDb } from '@/lib/firebase-admin';
+import { BlogPost, INITIAL_BLOGS } from '@/lib/seo-data';
+
+export type { BlogPost } from '@/lib/seo-data';
 
 const RTDB_URL =
   process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL ||
   'https://exam-vb2-default-rtdb.asia-southeast1.firebasedatabase.app';
-
-export interface BlogPost {
-  id: string;
-  title: string;
-  slug?: string;
-  summary: string;
-  content: string;
-  coverImage?: string;
-  category: 'TIN_TUYEN_SINH' | 'KINH_NGHIEM_THI' | 'QUY_CHE_ON_THI' | 'THONG_BAO';
-  author: string;
-  authorRole?: string;
-  isPublished: boolean;
-  featured?: boolean;
-  views?: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-// Dữ liệu bài viết mẫu khởi tạo ban đầu nếu cơ sở dữ liệu chưa có bài viết
-const INITIAL_BLOGS: BlogPost[] = [
-  {
-    id: 'thong-bao-tuyen-sinh-vb2-cand-2026',
-    title: 'Thông báo chỉ tiêu & Hướng dẫn tuyển sinh Văn bằng 2 Công an nhân dân năm 2026',
-    slug: 'thong-bao-tuyen-sinh-vb2-cand-2026',
-    summary: 'Bộ Công An công bố đề án tuyển sinh đào tạo trình độ đại học đối với người đã có bằng tốt nghiệp đại học trở lên vào các trường CAND năm 2026.',
-    content: `## 1. Đối tượng và điều kiện dự tuyển
-
-Công dân Việt Nam đã tốt nghiệp đại học hình thức chính quy, văn bằng do các cơ sở giáo dục đại học trong nước hoặc nước ngoài cấp (được Cục Quản lý chất lượng - Bộ GD&ĐT công nhận).
-- **Độ tuổi:** Không quá 30 tuổi tính đến năm dự tuyển.
-- **Tiêu chuẩn chính trị:** Đảm bảo tiêu chuẩn chính trị theo quy định hiện hành của Bộ Công an.
-- **Tiêu chuẩn sức khỏe:** Chiều cao từ 1m64 đến 1m95 đối với nam, từ 1m58 đến 1m80 đối với nữ. Thị lực không kính mỗi mắt đạt 9-10/10, tổng thị lực 2 mắt đạt từ 18-20/10.
-
-## 2. Phương thức và cấu trúc bài thi tuyển sinh
-
-Thí sinh thực hiện 01 bài thi tổng hợp kéo dài **150 phút**, thang điểm **100 điểm**:
-- **Phần I: Tự luận Nghị luận xã hội (30 điểm)**: Thời lượng viết yêu cầu tối thiểu 500 từ, đánh giá năng lực lập luận, tư duy chính trị - xã hội và kiến thức thực tiễn.
-- **Phần II: Phần Chuyên ngành (70 điểm)**: Thí sinh lựa chọn 01 trong 04 mã ca thi phù hợp với văn bằng tốt nghiệp:
-  - **Mã CA1:** Toán cao cấp (Dành cho khối Tự nhiên, Công nghệ thông tin, Kỹ thuật).
-  - **Mã CA2:** Kinh tế vĩ mô (Dành cho khối Kinh tế, Quản trị, Tài chính).
-  - **Mã CA3:** Triết học Mác - Lênin (Dành cho khối Xã hội và Nhân văn).
-  - **Mã CA4:** Lý luận Nhà nước và Pháp luật (Dành cho khối Luật học và Quản lý nhà nước).
-
-## 3. Lời khuyên ôn tập từ Ban Quản Trị
-
-Thí sinh nên luyện tập bấm giờ 150 phút thực tế trên hệ thống **onthivb2.io.vn** để rèn luyện thói quen phân bổ thời gian: dành 45-50 phút cho bài viết tự luận và 90-100 phút cho các câu hỏi chuyên ngành.`,
-    coverImage: '/blog-tuyen-sinh.png',
-    category: 'TIN_TUYEN_SINH',
-    author: 'Ban Quản Trị Tuyển Sinh CAND',
-    authorRole: 'Admin',
-    isPublished: true,
-    featured: true,
-    views: 1240,
-    createdAt: '2026-11-20T08:00:00.000Z',
-    updatedAt: '2026-11-20T08:00:00.000Z',
-  },
-  {
-    id: 'bi-quyet-dat-diem-cao-tu-luan-xa-hoi',
-    title: 'Bí quyết viết bài Tự luận Nghị luận Xã hội (30 điểm) đạt điểm tối đa',
-    slug: 'bi-quyet-dat-diem-cao-tu-luan-xa-hoi',
-    summary: 'Phân tích cấu trúc 3 phần mở bài - thân bài - kết bài, phương pháp lấy dẫn chứng gắn liền với thực tiễn lý luận và nhiệm vụ bảo vệ an ninh trật tự.',
-    content: `## Cấu trúc bài viết chuẩn Nghị luận Xã hội (Thang 30 điểm)
-
-Bài thi tự luận chiếm đến **30% tổng số điểm** của toàn bài thi. Để đạt điểm từ 24 - 28/30 điểm, bài viết cần đáp ứng các tiêu chí sau:
-
-### 1. Đảm bảo dung lượng tối thiểu 500 từ
-Hệ thống phòng thi trực tuyến của onthivb2.io.vn có bộ đếm từ tự động. Bài viết dưới 500 từ sẽ bị trừ điểm theo thang barem chuẩn. Thí sinh nên viết từ 550 - 750 từ để đảm bảo phân tích đủ sâu.
-
-### 2. Bố cục 3 phần rõ ràng:
-- **Mở bài (khoảng 60 - 80 từ):** Dẫn dắt vấn đề nghị luận, trích dẫn tư tưởng hoặc nhận định của đề bài và khẳng định tính cấp thiết đối với đời sống xã hội.
-- **Thân bài (khoảng 400 - 550 từ):**
-  - *Giải thích:* Làm rõ các khái niệm, từ khóa trọng tâm của đề bài.
-  - *Bình luận & Phân tích:* Nêu nguyên nhân, thực trạng và ý nghĩa của vấn đề. Đưa ra ít nhất 2 dẫn chứng thực tế thuyết phục (ví dụ: tinh thần phụng sự của lực lượng vũ trang nhân dân, công cuộc chuyển đổi số quốc gia, giữ gìn an ninh mạng...).
-  - *Phản đề & Mở rộng:* Phê phán các hiện tượng tiêu cực, lệch lạc, thiếu trách nhiệm đối với cộng đồng.
-- **Kết bài (khoảng 60 - 80 từ):** Khái quát lại bài học nhận thức và liên hệ hành động cụ thể của bản thân khi đứng trước nguyện vọng cống hiến cho Tổ quốc và lực lượng Công an nhân dân.`,
-    coverImage: '/blog-tu-luan.png',
-    category: 'KINH_NGHIEM_THI',
-    author: 'Tổ Chuyên Môn Lý Luận Chính Trị',
-    authorRole: 'Admin',
-    isPublished: true,
-    featured: true,
-    views: 980,
-    createdAt: '2026-11-22T09:30:00.000Z',
-    updatedAt: '2026-11-22T09:30:00.000Z',
-  },
-  {
-    id: 'huong-dan-on-thi-toan-cao-cap-ca1',
-    title: 'Chiến thuật ôn tập môn Toán cao cấp (Mã CA1) cho dân Kỹ thuật & CNTT',
-    slug: 'huong-dan-on-thi-toan-cao-cap-ca1',
-    summary: 'Tổng hợp các dạng bài Đại số tuyến tính, Giải tích 1 & Giải tích 2 thường xuất hiện trong đề thi tuyển sinh Văn bằng 2.',
-    content: `## Trọng tâm kiến thức đề thi CA1 (70 điểm)
-
-Mã đề CA1 gồm **45 câu trắc nghiệm khách quan** và **5 câu trả lời ngắn số học**. Các chuyên đề trọng tâm bao gồm:
-
-1. **Đại số tuyến tính:**
-   - Ma trận và định thức (tính định thức cấp n, tìm ma trận nghịch đảo).
-   - Hệ phương trình tuyến tính (định lý Kronecker-Capelli, phương pháp Gauss).
-   - Không gian vectơ, cơ sở và số chiều, tìm trị riêng và vectơ riêng.
-
-2. **Giải tích:**
-   - Đạo hàm và vi phân hàm một biến và nhiều biến.
-   - Ứng dụng cực trị tự do và cực trị có điều kiện của hàm nhiều biến.
-   - Tích phân suy rộng loại 1 và loại 2.
-   - Phương trình vi phân cấp 1 và cấp 2 hệ số hằng.
-
-Hệ thống đã hỗ trợ hiển thị công thức toán học định dạng LaTeX sắc nét trên cả máy tính và điện thoại để thí sinh ôn tập thuận tiện nhất.`,
-    coverImage: '/blog-ca1.png',
-    category: 'QUY_CHE_ON_THI',
-    author: 'Ban Giảng Viên Khối Tự Nhiên',
-    authorRole: 'Admin',
-    isPublished: true,
-    featured: false,
-    views: 750,
-    createdAt: '2026-11-23T14:15:00.000Z',
-    updatedAt: '2026-11-23T14:15:00.000Z',
-  },
-];
 
 // Helper đồng bộ dữ liệu mẫu vào RTDB nếu trống
 async function ensureInitialBlogsInRTDB(existingBlogs: Record<string, BlogPost>) {
@@ -311,6 +199,10 @@ export async function POST(req: NextRequest) {
       console.warn('Lỗi ghi Firestore blog:', fsErr);
     }
 
+    try {
+      revalidateTag('blogs', 'max');
+    } catch {}
+
     return NextResponse.json({ success: true, blog: blogPost });
   } catch (error: any) {
     console.error('Lỗi tạo bài viết:', error);
@@ -343,6 +235,10 @@ export async function DELETE(req: NextRequest) {
       if (adminDb) {
         await adminDb.collection('blogs').doc(id).delete();
       }
+    } catch {}
+
+    try {
+      revalidateTag('blogs', 'max');
     } catch {}
 
     return NextResponse.json({ success: true, id });

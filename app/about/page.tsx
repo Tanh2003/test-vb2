@@ -1,5 +1,4 @@
-'use client';
-
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -9,19 +8,41 @@ import {
   Sparkles,
   Cpu,
   Cloud,
-  CheckCircle2,
   Clock,
-  FileText,
-  Users,
-  Target,
   ArrowRight,
-  HelpCircle,
   FileCheck,
   ChevronRight,
   Lock,
+  Target,
 } from 'lucide-react';
 import Header from '@/components/common/Header';
-import { PAPER_META } from '@/types/exam';
+import Footer from '@/components/common/Footer';
+import { SITE_URL } from '@/lib/seo-data';
+
+export const metadata: Metadata = {
+  title: 'Giới thiệu Hệ thống Luyện Thi Văn Bằng 2 CAND',
+  description:
+    'Tìm hiểu nền tảng thi trực tuyến Văn bằng 2 Công an nhân dân onthivb2.io.vn: phòng thi ảo 150 phút chuẩn Bộ Công An, AI bóc tách đề PDF/Word và 4 mã đề CA1–CA4.',
+  alternates: {
+    canonical: '/about',
+  },
+  openGraph: {
+    title: 'Giới thiệu Hệ thống Luyện Thi Văn Bằng 2 CAND',
+    description:
+      'Phòng thi ảo 150 phút chuẩn cấu trúc Bộ Công An cho 4 mã đề CA1, CA2, CA3, CA4.',
+    url: `${SITE_URL}/about`,
+    type: 'website',
+    locale: 'vi_VN',
+    images: [
+      {
+        url: '/banner-about.png',
+        width: 1200,
+        height: 630,
+        alt: 'Giới thiệu hệ thống Thi Online VB2 CAND',
+      },
+    ],
+  },
+};
 
 export default function AboutPage() {
   const caList = [
@@ -119,8 +140,42 @@ export default function AboutPage() {
     },
   ];
 
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'AboutPage',
+        name: 'Giới thiệu Hệ thống Luyện Thi Văn Bằng 2 CAND',
+        url: `${SITE_URL}/about`,
+        description:
+          'Nền tảng luyện thi tuyển sinh Văn bằng 2 Công an nhân dân chuẩn 4 mã đề CA1, CA2, CA3, CA4.',
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'Trang chủ',
+            item: SITE_URL,
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Giới thiệu',
+            item: `${SITE_URL}/about`,
+          },
+        ],
+      },
+    ],
+  };
+
   return (
     <div className="min-h-screen bg-[#f7f8f7] text-slate-800 font-sans flex flex-col justify-between">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       {/* 1. HEADER DÙNG CHUNG */}
       <Header />
 
@@ -267,15 +322,23 @@ export default function AboutPage() {
                   </div>
                 </div>
 
-                <div className="pt-2 flex items-center justify-between border-t border-slate-200/70">
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70">
                   <span className="text-xs font-semibold text-slate-500">Thời gian: 150 phút</span>
-                  <Link
-                    href={`/exam?ca=${ca.code}`}
-                    className="text-xs font-bold text-[#0f2d22] hover:text-emerald-950 flex items-center gap-1 underline underline-offset-2"
-                  >
-                    <span>Làm thử đề {ca.code}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </Link>
+                  <div className="flex items-center gap-3">
+                    <Link
+                      href={`/de-thi/${ca.code.toLowerCase()}`}
+                      className="text-xs font-bold text-slate-700 hover:text-[#0f2d22] flex items-center gap-0.5"
+                    >
+                      <span>Xem lộ trình {ca.code}</span>
+                    </Link>
+                    <Link
+                      href={`/exam?ca=${ca.code}`}
+                      className="text-xs font-bold text-[#0f2d22] hover:text-emerald-950 flex items-center gap-1 underline underline-offset-2"
+                    >
+                      <span>Làm thử đề {ca.code}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
                 </div>
               </div>
             ))}
@@ -309,9 +372,9 @@ export default function AboutPage() {
                   <div className="w-9 h-9 rounded-xl bg-[#0f2d22] text-amber-300 flex items-center justify-center shrink-0 shadow-xs">
                     <IconComp className="w-4 h-4" />
                   </div>
-                  <h4 className="font-extrabold text-slate-900 text-sm leading-snug">
+                  <h3 className="font-extrabold text-slate-900 text-sm leading-snug">
                     {feat.title}
-                  </h4>
+                  </h3>
                   <p className="text-xs text-slate-600 leading-relaxed">
                     {feat.desc}
                   </p>
@@ -342,9 +405,9 @@ export default function AboutPage() {
                   <span className="text-2xl font-black font-mono text-emerald-800/40 block">
                     {st.num}
                   </span>
-                  <h4 className="text-base font-extrabold text-slate-900 leading-snug">
+                  <h3 className="text-base font-extrabold text-slate-900 leading-snug">
                     {st.title}
-                  </h4>
+                  </h3>
                   <p className="text-xs text-slate-500 leading-relaxed">
                     {st.desc}
                   </p>
@@ -389,9 +452,7 @@ export default function AboutPage() {
       </main>
 
       {/* 4. FOOTER */}
-      <footer className="bg-[#0a2018] text-emerald-100/60 text-xs py-6 px-4 text-center mt-12 border-t border-emerald-950">
-        Hệ Thống Luyện Thi Trực Tuyến Tuyển Sinh Văn Bằng 2 Công An Nhân Dân &bull; onthivb2.io.vn &bull; Chuẩn hoá cấu trúc 4 mã đề CA1 - CA2 - CA3 - CA4
-      </footer>
+      <Footer />
     </div>
   );
 }
